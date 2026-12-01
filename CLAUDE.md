@@ -9,8 +9,11 @@
 ## 1. How to work with us (read first)
 
 - We are **two beginner developers** (Partner A and Partner B) learning as we build. Explain things in plain language and avoid jargon. When a new concept comes up, say what it is and why we need it.
-- **Guide, don't build.** Give step-by-step instructions, code for us to type, and commands for us to run. Do **not** create project files, write the code into the repo or run setup for us unless we explicitly ask. Reviewing our files, explaining errors and running read-only checks is fine.
-- Work **one step at a time**, in the roadmap's order. After each step, tell us what to report back (test output, errors).
+- **Build, then teach.** When we ask, you may write the code, run the tests, commit and push. After every change, explain it in plain language: what each file does, what each important line does, why it is needed, and how it connects to the rest of the project. We learn by reading your explanations.
+- Work **one roadmap step at a time**, in the roadmap's order. Don't jump ahead to later steps or phases unless we ask.
+- **Never merge a pull request or push to `main`.** Work on a branch, push it, and we open the PR. The other partner approves it on GitHub.
+- Never commit `.env` or the untracked `src/workbench/server.py` leftover (see section 5).
+- After finishing a step, update the "Progress" section of this file.
 - We use **Windows 10, PowerShell and VS Code**. Give PowerShell commands, one command per code block.
 - Never ask us to paste an API key into chat. Errors only.
 
@@ -250,8 +253,8 @@ Key ones:
 
 | # | Step | Owner | Status |
 |---|---|---|---|
-| 1 | `schema.sql` (7 tables) + `db.py` (`connect`, `init_db`) + `tests/test_db.py` on branch `phase1-schema` | A | **Instructions given, not started** |
-| 2 | `hashing.py`: `content_id(obj)` = JSON with sorted keys → SHA-256 → first 12 chars, plus tests | A | todo |
+| 1 | `schema.sql` (7 tables) + `db.py` (`connect`, `init_db`) + `tests/test_db.py` on branch `phase1-schema` | A | ✅ done (PR #4 open, waiting for approval) |
+| 2 | `hashing.py`: `content_id(obj)` = JSON with sorted keys → SHA-256 → first 12 chars, plus `tests/test_hashing.py` (4 tests), on branch `phase1-hashing` (based on `phase1-schema`) | A | ✅ done (branch pushed, PR not opened yet; merge it after PR #4) |
 | 3 | Tool `import_testset(path, name)`: validate fields, store; the same file returns the same ID | A | todo |
 | 4 | Tool `save_prompt_version(name, template)`: must contain `{input}`, hashed, returns ID + v1/v2 | A | todo |
 | 5 | `models.py`: `call_model(prompt, model, effort, max_tokens)` → text, latency_ms, tokens, error. **Set up the API key, spend limit and `hello_api.py` here first.** | B | todo |
