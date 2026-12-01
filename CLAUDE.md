@@ -254,7 +254,7 @@ Key ones:
 | # | Step | Owner | Status |
 |---|---|---|---|
 | 1 | `schema.sql` (7 tables) + `db.py` (`connect`, `init_db`) + `tests/test_db.py` on branch `phase1-schema` | A | ✅ done (PR #4 open, waiting for approval) |
-| 2 | `hashing.py`: `content_id(obj)` = JSON with sorted keys → SHA-256 → first 12 chars, plus `tests/test_hashing.py` (4 tests), on branch `phase1-hashing` (based on `phase1-schema`) | A | ✅ done (branch pushed, PR not opened yet; merge it after PR #4) |
+| 2 | `hashing.py`: `content_id(obj)` = JSON with sorted keys → SHA-256 → first 12 chars, plus `tests/test_hashing.py` (4 tests), on branch `phase1-hashing` (based on `phase1-schema`) | A | ✅ done (PR #5 open, targets `phase1-schema`; merge it after PR #4) |
 | 3 | Tool `import_testset(path, name)`: validate fields, store; the same file returns the same ID | A | todo |
 | 4 | Tool `save_prompt_version(name, template)`: must contain `{input}`, hashed, returns ID + v1/v2 | A | todo |
 | 5 | `models.py`: `call_model(prompt, model, effort, max_tokens)` → text, latency_ms, tokens, error. **Set up the API key, spend limit and `hello_api.py` here first.** | B | todo |
