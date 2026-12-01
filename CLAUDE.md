@@ -11,7 +11,8 @@
 - We are **two beginner developers** (Partner A and Partner B) learning as we build. Explain things in plain language and avoid jargon. When a new concept comes up, say what it is and why we need it.
 - **Build, then teach.** When we ask, you may write the code, run the tests, commit and push. After every change, explain it in plain language: what each file does, what each important line does, why it is needed, and how it connects to the rest of the project. We learn by reading your explanations.
 - Work **one roadmap step at a time**, in the roadmap's order. Don't jump ahead to later steps or phases unless we ask.
-- **Never merge a pull request or push to `main`.** Work on a branch, push it, and we open the PR. The other partner approves it on GitHub.
+- **Never merge a pull request or push to `main`.** Work on a branch and push it. Open the PR with `gh pr create` only when we ask, and pick the right base branch (see "Stacked PRs" in section 5). The other partner approves it on GitHub.
+- Until PR #3 is merged, `CLAUDE.md` exists only on the `add-claude-md` branch. Read it with `git show origin/add-claude-md:CLAUDE.md`, and update it only on that branch, never on feature branches.
 - Never commit `.env` or the untracked `src/workbench/server.py` leftover (see section 5).
 - After finishing a step, update the "Progress" section of this file.
 - We use **Windows 10, PowerShell and VS Code**. Give PowerShell commands, one command per code block.
