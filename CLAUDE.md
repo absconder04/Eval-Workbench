@@ -366,3 +366,6 @@ git show origin/add-claude-md:CLAUDE.md  # read this file from any branch (until
 - `pytest` with zero tests exits with code 5, which is why the smoke test exists.
 - Branch protection on a free GitHub account only works on public repos. Set it up after the first push.
 - The JSON config needs commas between top-level keys. Check for red squiggles before saving.
+- `git stash` saves uncommitted work without committing it. It's easy to forget, so check `git stash list` now and then. (The "build, then teach" rules sat in a stash until they were committed to PR #3.)
+- The warning "LF will be replaced by CRLF" on commit is harmless on Windows. Git is only converting line endings.
+- A file that exists only on one branch (such as `CLAUDE.md` before PR #3 is merged) is missing when you switch to another branch. That's normal, not data loss.
