@@ -96,18 +96,41 @@ Always run things through uv: `uv run pytest`, `uv run python ...`, `uv add <lib
 
 ### Current state (2026-12-01)
 
+Nothing has been merged yet. `main` is still the skeleton commit, and all 7 PRs are open and waiting for Partner B's approval.
+
 ```
-* 93f60d8  Add test set v1 and decisions log      (branch phase0-emails)   -> PR #2, OPEN
-| * bc4642f  Add hello MCP server with add tool   (branch phase0-mcp-server) -> PR #1, OPEN
+* 8efdf87  Add save_prompt_version ...            (phase1-prompts)    -> PR #7, base phase1-import
+* 364ba48  Add import_testset ...                 (phase1-import)     -> PR #6, base phase1-hashing
+* e5abe48  Add content_id hashing helper ...      (phase1-hashing)    -> PR #5, base phase1-schema
+* ce94d09  Add database schema and init_db        (phase1-schema)     -> PR #4, base main
+| * (4 commits) CLAUDE.md                         (add-claude-md)     -> PR #3, base main
+|/
+| * 93f60d8  Add test set v1 and decisions log    (phase0-emails)     -> PR #2, base main
+|/
+| * bc4642f  Add hello MCP server with add tool   (phase0-mcp-server) -> PR #1, base main
 |/
 * 57769dc  Project skeleton: uv project, libraries, smoke test   <- main
 * b2004d6  Initial commit
 ```
 
-| PR | Branch | Contains | Status |
+| PR | Branch → base | Contains | Status |
 |---|---|---|---|
-| #1 | `phase0-mcp-server` | `src/workbench/server.py` (hello MCP server with an `add` tool) | Open, waiting for Partner B's approval |
-| #2 | `phase0-emails` | `data/emails_v1.json`, `docs/decisions.md` | Open, waiting for Partner B's approval (B should spot-check 20 random emails) |
+| #1 | `phase0-mcp-server` → `main` | `src/workbench/server.py` (hello MCP server with an `add` tool) | Open. **Merge soon:** the Phase 1 MCP tools wait for it |
+| #2 | `phase0-emails` → `main` | `data/emails_v1.json`, `docs/decisions.md` | Open (B should spot-check 20 random emails) |
+| #3 | `add-claude-md` → `main` | `CLAUDE.md` (this file) | Open |
+| #4 | `phase1-schema` → `main` | `schema.sql`, `db.py`, `tests/test_db.py` | Open |
+| #5 | `phase1-hashing` → `phase1-schema` | `hashing.py`, `tests/test_hashing.py` | Open, stacked on #4 |
+| #6 | `phase1-import` → `phase1-hashing` | `testsets.py`, `tests/test_testsets.py` | Open, stacked on #5 |
+| #7 | `phase1-prompts` → `phase1-import` | `prompts.py`, `tests/test_prompts.py` | Open, stacked on #6 |
+
+No two PRs touch the same file, so the PRs don't conflict with each other. GitHub has **no CI**, so the reviewer must run `uv run pytest` on their own laptop before approving. On `phase1-prompts`, the expected result is 18 passed.
+
+### Stacked PRs (how the Phase 1 chain works)
+
+Each Phase 1 step builds on the previous one, so each branch is created from the previous step's branch, and its PR targets that branch instead of `main`. That way each PR shows only its own new files.
+- **Merge order:** #4 → #5 → #6 → #7.
+- After merging each one, click **"Delete branch"** on GitHub. GitHub then automatically switches the next PR's base to `main`. If the branch is not deleted, change the next PR's base by hand (PR page → Edit next to the title).
+- A new Phase 1 step branches from the latest step branch (currently `phase1-prompts`) until the chain is merged. After that, branch from `main` again.
 
 **Known local quirk:** Partner A's working copy has an **untracked** `src/workbench/server.py`, identical to the file in PR #1. VS Code re-saved it after a branch switch. **Before pulling the merged PR #1, delete it with `Remove-Item src\workbench\server.py`**, or `git pull` will refuse with "untracked working tree files would be overwritten". Never `git add` it from another branch.
 
@@ -115,7 +138,7 @@ Always run things through uv: `uv run pytest`, `uv run python ...`, `uv add <lib
 
 ## 6. File structure
 
-### What exists now
+### What exists now (on `main` plus the open PRs)
 
 ```
 D:\eval-workbench\
@@ -126,13 +149,22 @@ D:\eval-workbench\
 ├── pyproject.toml        project metadata and dependencies (managed by uv)
 ├── uv.lock               exact library versions (committed)
 ├── README.md             stub: "# Eval-Workbench / LLM Evaluation Workbench"
-├── CLAUDE.md             this file
+├── CLAUDE.md             this file [PR #3]
 ├── .venv\               virtual environment (gitignored, created by uv sync)
 ├── src\workbench\
 │   ├── __init__.py       package marker (created by uv)
-│   └── server.py         hello MCP server: MCPServer("eval-workbench") + add(a, b) tool [PR #1]
+│   ├── server.py         hello MCP server: MCPServer("eval-workbench") + add(a, b) tool [PR #1]
+│   ├── schema.sql        the 7 tables, CREATE TABLE IF NOT EXISTS, commented line by line [PR #4]
+│   ├── db.py             connect(db_path=None), init_db(conn) [PR #4]
+│   ├── hashing.py        content_id(obj): JSON with sorted keys -> SHA-256 -> first 12 chars [PR #5]
+│   ├── testsets.py       validate_cases(cases), import_testset(conn, path, name) [PR #6]
+│   └── prompts.py        save_prompt_version(conn, name, template) [PR #7]
 ├── tests\
-│   └── test_smoke.py     test_package_imports(): `import workbench` must work
+│   ├── test_smoke.py     test_package_imports(): `import workbench` must work
+│   ├── test_db.py        all 7 tables are created; init_db can run twice (2 tests) [PR #4]
+│   ├── test_hashing.py   same input/same ID, 1 letter changes it, key order doesn't, 12 chars (4 tests) [PR #5]
+│   ├── test_testsets.py  import, no duplicates, new version, missing field, repeated id (5 tests) [PR #6]
+│   └── test_prompts.py   v1, no duplicates, v2, per-name versions, needs {input}, empty name (6 tests) [PR #7]
 ├── data\
 │   └── emails_v1.json    60 labelled test emails [PR #2]
 ├── docs\
@@ -144,13 +176,11 @@ D:\eval-workbench\
 
 ```
 src\workbench\
-├── schema.sql      Phase 1: the 7 tables
-├── db.py           Phase 1: connect(), init_db()
-├── hashing.py      Phase 1: content_id(obj) -> 12-char SHA-256 fingerprint
 ├── models.py       Phase 1: call_model(...): the ONLY place that calls the API
 ├── scorers.py      Phase 1/3: exact_match, later rubric and llm_judge
 ├── stats.py        Phase 5: McNemar, bootstrap CI, sample size
-└── server.py       grows into the real server with all the tools
+└── server.py       grows into the real server: thin MCP tool wrappers around
+                    import_testset, save_prompt_version, run_eval, list_runs...
 scripts\hello_api.py   Phase 0 step 4 (postponed)
 docs\vision.md         Phase 0 step 1 (postponed)
 data\workbench.db      created automatically, gitignored
@@ -224,6 +254,15 @@ Key ones:
 - The Claude Desktop config uses absolute paths.
 - See section 8 for the test-data rules.
 
+**Design choices made while building Phase 1 steps 2–4 (not yet in `decisions.md`).** If both partners agree, add them to `docs/decisions.md` as D23 onwards once PR #2 is merged:
+- **Test set identity = content.** The hash is `content_id(cases)` over the whole list, so changing the order of the cases also makes a new version. The `name` is not part of the hash: the same file imported under another name returns the existing test set with its original name.
+- **Prompt identity = template text.** The hash is `content_id(template)`, and the name is not part of it. Version numbers count up per name (v1, v2...).
+- **Validate before saving.** `import_testset` and `save_prompt_version` check everything first and raise `ValueError` naming the problem. Nothing is written to the database for bad input.
+- **One transaction per import.** The test set row and all its cases are saved together, or none are (`with conn:`).
+- **Optional `tags`** on a case are stored as a JSON string. `expected` is required for now (classification task).
+- **Filling a template (step 6):** use `template.replace("{input}", text)`, **not** `template.format(...)`, because `.format` crashes on any other `{ }` in the prompt, such as a JSON example.
+- **Thin MCP tools.** The logic lives in plain functions that take `conn` (easy to test with `:memory:`). The tools in `server.py` only open the database and call those functions.
+
 ---
 
 ## 10. Progress
@@ -247,13 +286,15 @@ Key ones:
 - A spend limit is set.
 - The test set is reviewed by the second partner.
 
-### Phase 1: Foundation (IN PROGRESS, next up)
+### Phase 1: Foundation (IN PROGRESS)
 
 **Goal:** store test sets and prompts with permanent IDs, run a prompt over every case, and score it with exact match.
 
+**Where we are:** Partner A's functions for steps 1–4 are built and tested (`uv run pytest` gives 18 passed on `phase1-prompts`), and they wait in PRs #4–#7. **Next:** step 5 (Partner B, starts with the API key). Separately, once PR #1 is merged, wrap `import_testset` and `save_prompt_version` as MCP tools in `server.py`.
+
 | # | Step | Owner | Status |
 |---|---|---|---|
-| 1 | `schema.sql` (7 tables) + `db.py` (`connect`, `init_db`) + `tests/test_db.py` on branch `phase1-schema` | A | ✅ done (PR #4 open, waiting for approval) |
+| 1 | `schema.sql` (7 tables) + `db.py` (`connect`, `init_db`) + `tests/test_db.py` (2 tests) on branch `phase1-schema` | A | ✅ done (PR #4 open, waiting for approval) |
 | 2 | `hashing.py`: `content_id(obj)` = JSON with sorted keys → SHA-256 → first 12 chars, plus `tests/test_hashing.py` (4 tests), on branch `phase1-hashing` (based on `phase1-schema`) | A | ✅ done (PR #5 open, targets `phase1-schema`; merge it after PR #4) |
 | 3 | `src/workbench/testsets.py`: `import_testset(conn, path, name)` validates the cases (non-empty id/input/expected/category, no repeated ids; `ValueError` otherwise), reuses an existing test set with the same content hash, and otherwise inserts version N+1 for that name plus all its cases in one transaction. 5 tests in `tests/test_testsets.py`. Branch `phase1-import` (based on `phase1-hashing`). The MCP tool wrapper in `server.py` comes after PR #1 is merged. | A | ✅ function done (PR #6, targets `phase1-hashing`; merge after PR #5); ⏳ MCP tool |
 | 4 | `src/workbench/prompts.py`: `save_prompt_version(conn, name, template)` rejects an empty name or template, or a template without `{input}` (`ValueError`). Its hash is `content_id(template)`. The same template returns the existing prompt; a changed one gets version N+1 for that name. 6 tests in `tests/test_prompts.py`. Branch `phase1-prompts` (based on `phase1-import`). | A | ✅ function done (PR #7, targets `phase1-import`; merge after PR #6); ⏳ MCP tool |
@@ -263,7 +304,7 @@ Key ones:
 | 8 | Tool `list_runs`: run ID, prompt version, test set, model, accuracy, date | A | todo |
 | 9 | `FakeModel` + tests (hashing, import, scoring, full run) so tests cost nothing | B | todo |
 
-**Planned schema** (given to the user in step 1, based on proposal section 9). Every table uses `CREATE TABLE IF NOT EXISTS`:
+**Schema as built in step 1** (`src/workbench/schema.sql`, based on proposal section 9). Every table uses `CREATE TABLE IF NOT EXISTS`. `runs.status` defaults to `'pending'` (pending / running / done / failed). `results` and `scores` have empty `output`/`error`/`judge_version` where not applicable:
 - `testsets(id INTEGER PK, name, version, content_hash UNIQUE, created_at)`
 - `test_cases(id INTEGER PK, testset_id → testsets, case_key, input, expected, category, tags, UNIQUE(testset_id, case_key))`
 - `prompts(id INTEGER PK, name, version, template, content_hash UNIQUE, created_at)`
@@ -312,7 +353,12 @@ uv run src/workbench/server.py           # start the MCP server by hand (silent 
 git status                               # what changed
 git log --oneline --graph --all          # history picture
 git log -p | Select-String "sk-ant"      # leak check: must print nothing
+gh pr list                               # open PRs, with their branches
+gh pr view 5                             # one PR's details
+git show origin/add-claude-md:CLAUDE.md  # read this file from any branch (until PR #3 is merged)
 ```
+
+`gh` (GitHub CLI, 2.106) is installed and logged in on Partner A's laptop.
 
 ## 12. Lessons learned so far
 
