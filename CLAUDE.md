@@ -255,7 +255,7 @@ Key ones:
 |---|---|---|---|
 | 1 | `schema.sql` (7 tables) + `db.py` (`connect`, `init_db`) + `tests/test_db.py` on branch `phase1-schema` | A | ✅ done (PR #4 open, waiting for approval) |
 | 2 | `hashing.py`: `content_id(obj)` = JSON with sorted keys → SHA-256 → first 12 chars, plus `tests/test_hashing.py` (4 tests), on branch `phase1-hashing` (based on `phase1-schema`) | A | ✅ done (PR #5 open, targets `phase1-schema`; merge it after PR #4) |
-| 3 | Tool `import_testset(path, name)`: validate fields, store; the same file returns the same ID | A | todo |
+| 3 | `src/workbench/testsets.py`: `import_testset(conn, path, name)` validates the cases (non-empty id/input/expected/category, no repeated ids; `ValueError` otherwise), reuses an existing test set with the same content hash, and otherwise inserts version N+1 for that name plus all its cases in one transaction. 5 tests in `tests/test_testsets.py`. Branch `phase1-import` (based on `phase1-hashing`). The MCP tool wrapper in `server.py` comes after PR #1 is merged. | A | ✅ function done (branch pushed, PR not opened yet; merge after PR #5); ⏳ MCP tool |
 | 4 | Tool `save_prompt_version(name, template)`: must contain `{input}`, hashed, returns ID + v1/v2 | A | todo |
 | 5 | `models.py`: `call_model(prompt, model, effort, max_tokens)` → text, latency_ms, tokens, error. **Set up the API key, spend limit and `hello_api.py` here first.** | B | todo |
 | 6 | Tool `run_eval` (simple loop, one case at a time) | B | todo |
