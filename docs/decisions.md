@@ -105,3 +105,13 @@ Example: *"Love the app! Please add CSV export. My last invoice looked fine."* â
 **D22. Never edit a test set after it is used; make a new version (2026-11-28)**
 Fixes go into `emails_v2.json`.
 *Why:* old scores stay comparable. The partner who didn't write the set checks 20 random emails before it is merged.
+
+## Changes during Phase 1
+
+**D23. The model under test runs through the Claude Code subscription, not the API (2026-12-08)**
+`models.py` calls the Claude Code CLI in headless mode (`claude -p --output-format json`) instead of the `anthropic` library. Each call turns off Claude Code's tools, MCP servers, personal settings and default system prompt, and runs from a neutral temp folder, so the model sees only our prompt. `effort` becomes `--effort`, and `max_tokens` becomes the `CLAUDE_CODE_MAX_OUTPUT_TOKENS` setting. The model is any name `claude --model` accepts. This replaces the "you can't use a subscription in our code" note in D10: we don't need an API key at all.
+- Each partner must have Claude Code installed and logged in (`claude`, then `/login`). On a machine without a login, run `claude setup-token` and put the token in `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. Never paste it into chat.
+- Calls count against the subscription's usage limits, not money. Each call starts a new process, so expect about 1â€“2 seconds per case.
+- Claude Code adds a few hundred tokens of its own to every call, so `input_tokens` is higher than the prompt alone. That's fine for comparing runs, but these counts can't be used as API cost estimates.
+- Only `models.py` knows about the CLI. Moving to the API later means changing that one file.
+*Why:* we can test several models with the subscription we already pay for, without buying API credits.
