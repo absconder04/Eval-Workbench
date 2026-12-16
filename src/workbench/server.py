@@ -5,6 +5,7 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
+from workbench.compare import compare_runs as compare_runs_in_db
 from workbench.db import PROJECT_ROOT, connect, init_db
 from workbench.models import call_model
 from workbench.prompts import save_prompt_version as save_prompt_version_in_db
@@ -109,6 +110,23 @@ def list_runs(limit: int = 20) -> list[dict]:
     """
     with open_db() as conn:
         return list_runs_from_db(conn, limit)
+
+
+@mcp.tool()
+def compare_runs(run_a: int, run_b: int) -> dict:
+    """Compare run B against run A on the same test set (A = before, B = after).
+
+    Returns both runs' settings and accuracy, the difference (positive = B
+    scored higher), accuracy per category, and every case sorted into four
+    lists: regressions (A right, B wrong), improvements (A wrong, B right),
+    both_fail and both_pass. Refuses runs on different test sets. Use this when
+    the user asks whether one prompt or model is better than another; get run
+    IDs from list_runs. It does not test whether the difference is
+    statistically significant yet, so never call B the winner from this alone.
+    """
+    log.info("compare_runs called with run_a=%s run_b=%s", run_a, run_b)
+    with open_db() as conn:
+        return compare_runs_in_db(conn, run_a, run_b)
 
 
 if __name__ == "__main__":

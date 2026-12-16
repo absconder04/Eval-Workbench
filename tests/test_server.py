@@ -61,3 +61,19 @@ def test_run_eval_tool_then_list_runs(workbench, monkeypatch):
     assert run["run_id"] == summary["run_id"]
     assert (run["model"], run["effort"], run["max_tokens"]) == ("claude-haiku-5-5", "medium", 20)
     assert run["accuracy"] == 0.5
+
+
+def test_compare_runs_tool(workbench, monkeypatch):
+    def fake_model(prompt, model, effort, max_tokens):
+        return {"text": "billing", "latency_ms": 10, "input_tokens": 50, "output_tokens": 1, "error": None}
+
+    monkeypatch.setattr(server, "call_model", fake_model)
+    testset_id = server.import_testset(str(workbench), "emails")["testset_id"]
+    v1 = server.save_prompt_version("classifier", "Label this email: {input}")["prompt_id"]
+    v2 = server.save_prompt_version("classifier", "Label this support email: {input}")["prompt_id"]
+    a = server.run_eval(v1, testset_id)["run_id"]
+    b = server.run_eval(v2, testset_id)["run_id"]
+
+    result = server.compare_runs(a, b)
+    assert result["difference"] == 0.0
+    assert result["counts"] == {"both_pass": 1, "both_fail": 1, "regressions": 0, "improvements": 0}

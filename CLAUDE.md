@@ -156,6 +156,7 @@ D:\eval-workbench\
 │   ├── prompts.py        save_prompt_version(conn, name, template)
 │   ├── models.py         call_model(prompt, model, effort, max_tokens): the ONLY place that calls Claude
 │   ├── scorers.py        normalise(text), exact_match(expected, output) -> (score, rationale)
+│   ├── compare.py        describe_run, compare_runs(conn, run_a, run_b) (Phase 2) [B, local]
 │   └── runs.py           fill_template, run_eval(conn, prompt_id, testset_id, model, ...), list_runs(conn, limit) [B]
 ├── tests\
 │   ├── test_smoke.py     test_package_imports(): `import workbench` must work
@@ -166,7 +167,8 @@ D:\eval-workbench\
 │   ├── test_models.py    success, settings + stdin, model error, not-JSON, claude missing, timeout (6 tests, fake subprocess)
 │   ├── test_scorers.py   match, case/space/full stop ignored, mismatch reason, extra words, no answer (5 tests)
 │   ├── test_runs.py      braces kept, accuracy, run settings stored, wrong-answer reason, all calls fail, crash halfway, unknown prompt; list_runs empty, newest first + accuracy, limit (10 tests, fake model) [B]
-│   └── test_server.py    the MCP tools: import + re-import, relative path, missing file, prompt versions, run_eval then list_runs (5 tests, temp DB + fake model) [B]
+│   ├── test_server.py    the MCP tools: import + re-import, relative path, missing file, prompt versions, run_eval then list_runs, compare_runs (6 tests, temp DB + fake model) [B]
+│   └── test_compare.py   4 lists, overall + per-category accuracy, different test sets refused, unknown run, unfinished run (5 tests, fake model) [B, local]
 ├── data\
 │   ├── emails_v1.json    60 labelled test emails
 │   └── workbench.db      the real database, created on first use; gitignored
@@ -372,7 +374,7 @@ Key ones:
 
 | Phase | Goal | Main pieces |
 |---|---|---|
-| **2. Compare runs and connect to Claude** | Is v2 better than v1, overall, per category and case by case? | `compare_runs(run_a, run_b)` (refuses if the test sets differ; per-category table; 4 lists: both pass, both fail, regressions, improvements); `get_case_detail(run_id, case_id)`; good tool descriptions; full server in Desktop with `WORKBENCH_DB` set in the config; end-to-end chat test; optional MCP resources `testset://{id}` and `run-report://{id}` |
+| **2. Compare runs and connect to Claude** (IN PROGRESS: `compare_runs` function + MCP tool done on `huzaifa-changes`, committed locally, not pushed until PR #11 is merged; 50 tests pass. Runs 1 vs 2: difference 0, all 60 both_pass) | Is v2 better than v1, overall, per category and case by case? | `compare_runs(run_a, run_b)` (refuses if the test sets differ; per-category table; 4 lists: both pass, both fail, regressions, improvements); `get_case_detail(run_id, case_id)`; good tool descriptions; full server in Desktop with `WORKBENCH_DB` set in the config; end-to-end chat test; optional MCP resources `testset://{id}` and `run-report://{id}` |
 | **3. Smarter scoring and background runs** | Score open-ended answers; make big runs fast, safe and cheap | scorer interface `score(case, output) → (0–1, rationale)` + `score_outputs(run_id, method)`; rubric scorer (valid_json, max_words, must_contain, regex); LLM judge (output wrapped in tags and treated as data, strict JSON, Sonnet); `judge_version` = hash(model + prompt); 5 planted prompt-injection tests; async `run_eval` returning a run ID immediately + `get_run_status`; semaphore (start at 5) + exponential backoff (max 5 tries); resumable runs; cache in `models.py`; `estimate_cost` + confirmation threshold; price config file; `create_testset(task, n)`; second task: "polite reply" |
 | **4. Judge calibration** | Measure how far to trust the judge | 40–50 outputs labelled independently by both partners (CSV); human agreement + Cohen's kappa first; `add_human_labels`; `calibrate_judge(judge_version, label_set)` (agreement, kappa, confusion matrix); bias probes (length, self-preference); trust gate: uncalibrated judges produce warnings and are marked "untrusted" in `compare_runs` |
 | **5. Statistical significance** | Say honestly whether a difference is real | `stats.py`: flip table, exact McNemar, paired bootstrap 95% CI (10,000 resamples, fixed seed), per-category CIs with a "too few cases" warning below ~20, sample-size advice; plain-language verdicts (never declare a winner when not significant); A/A simulation test |
