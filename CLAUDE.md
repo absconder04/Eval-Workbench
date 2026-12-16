@@ -213,7 +213,24 @@ docs\vision.md         Phase 0 step 1 (postponed)
 ### Partner B's laptop (macOS)
 
 - Project at `~/Desktop/LLM-Eval-Workbench`. uv at `~/.local/bin/uv`; Claude Code at `/opt/homebrew/bin/claude`, logged in.
-- Claude Desktop is not configured for the MCP server yet.
+- **Claude Desktop is connected (2026-12-16):** all 5 tools show up, and import, save prompt, `run_eval` and `list_runs` worked from chat. Config file: `~/Library/Application Support/Claude/claude_desktop_config.json` (a backup of the original is next to it, `.backup-2026-12-16`). The `mcpServers` entry, added next to the app's own keys:
+  ```json
+  "mcpServers": {
+    "eval-workbench": {
+      "command": "/Users/muhammadhuzaifaarif/.local/bin/uv",
+      "args": ["--directory", "/Users/muhammadhuzaifaarif/Desktop/LLM-Eval-Workbench", "run", "src/workbench/server.py"],
+      "env": {
+        "PATH": "/opt/homebrew/bin:/Users/muhammadhuzaifaarif/.local/bin:/usr/bin:/bin",
+        "PYTHONPATH": "/Users/muhammadhuzaifaarif/Desktop/LLM-Eval-Workbench/src",
+        "WORKBENCH_DB": "/Users/muhammadhuzaifaarif/Desktop/LLM-Eval-Workbench/data/workbench.db"
+      }
+    }
+  }
+  ```
+  - `PATH`: Claude Desktop starts the server with a nearly empty PATH, so without this `run_eval` can't find `claude` in `/opt/homebrew/bin`.
+  - `PYTHONPATH`: finds our code even when iCloud hides the `.pth` file (see below).
+  - `WORKBENCH_DB`: Desktop and the terminal share the same database.
+  - Restart after editing: ⌘Q, then reopen. Server log: `~/Library/Logs/Claude/mcp-server-eval-workbench.log`.
 - **macOS quirk:** the Desktop folder is synced by iCloud, which can mark `.venv/lib/python3.11/site-packages/workbench.pth` as hidden. Python 3.11 then skips it and everything fails with `No module named 'workbench'`. Fix: `chflags nohidden .venv/lib/python3.11/site-packages/workbench.pth`. (2026-12-16: it came back within seconds, several times. A lasting fix is to move the project out of `~/Desktop`, or keep `.venv` out of iCloud.)
 
 ---
@@ -289,20 +306,19 @@ Key ones:
 | 2. Install tools (Git, uv, VS Code, Claude Desktop) | ✅ |
 | 3. Repo, skeleton, branch protection, smoke test | ✅ on `main` |
 | 4. API key, spend limit, `scripts/hello_api.py` | ➖ **Replaced by D23** (Claude Code subscription, no API key or spend limit needed) |
-| 5–6. Hello MCP server working in Claude Desktop | ✅ for Partner A (on `main`); ⏳ Partner B still has to configure their Desktop |
+| 5–6. Hello MCP server working in Claude Desktop | ✅ for Partner A (on `main`); ✅ Partner B (2026-12-16, with the full Phase 1 tools) |
 | 7. Sample data `emails_v1.json` | ✅ on `main` (Partner B approved PR #2) |
 | Project board with Phase 1 tasks | ❌ not done |
 | Partner B: clone, `uv sync`, `uv run pytest` | ✅ (2026-12-08, macOS) |
 
 **Roadmap "done when" items still open:**
-- Partner B calls the hello tool.
 - Partner A checks `claude -p` works on Windows with their login (replaces the API hello script).
 
 ### Phase 1: Foundation (IN PROGRESS)
 
 **Goal:** store test sets and prompts with permanent IDs, run a prompt over every case, and score it with exact match.
 
-**Where we are:** steps 1–7 are on `main`. Step 8 (`list_runs`) and all MCP tool wrappers are done on `huzaifa-changes` (44 tests pass), waiting for a PR; merge it before the other partner edits `server.py`, to avoid conflicts. The first real run worked end to end from the terminal (see "Runs so far" below). **Next:** Partner B connects Claude Desktop and tries the full flow by chat (import → save prompt → run → list runs); then the Phase 1 "done when" check on both laptops.
+**Where we are:** steps 1–7 are on `main`. Step 8 (`list_runs`) and all MCP tool wrappers are done on `huzaifa-changes` (44 tests pass), waiting for a PR; merge it before the other partner edits `server.py`, to avoid conflicts. The first real run worked end to end from the terminal (see "Runs so far" below). Partner B's Claude Desktop is connected and the full flow worked by chat (import → save prompt → run → list runs; run 2 below). **Next:** PR + review, Partner A connects their Desktop to the new tools, then the Phase 1 "done when" check on both laptops.
 
 | # | Step | Owner | Status |
 |---|---|---|---|
@@ -321,6 +337,7 @@ Key ones:
 | Run | Prompt | Test set | Model | Effort | Result |
 |---|---|---|---|---|---|
 | 1 (2026-12-08) | `classifier` v1 (hash `33231782048a`) | `support-emails` v1 (60 emails) | `claude-haiku-5-5` | low, max_tokens 50 | **60/60 (100%)**, every category 100%, ~1.1–1.3 s per email, ~3 min total |
+| 2 (2026-12-16) | `classifier-short` v1 (hash `f4c7b09f0a1c`), started **from Claude Desktop** | `support-emails` v1 | `claude-haiku-5-5` | low, max_tokens 1024 | **60/60 (100%)**, 0 errors, 2 min 20 s, no Desktop timeout |
 
 ⚠️ 100% means `emails_v1` is too easy for Haiku: a worse prompt or model would have no room to show up as a lower score. The seeded 200-email benchmark (Phase 6), or harder cases in `emails_v2`, will be needed.
 
