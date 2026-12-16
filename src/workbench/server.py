@@ -9,6 +9,7 @@ from workbench.compare import compare_runs as compare_runs_in_db
 from workbench.db import PROJECT_ROOT, connect, init_db
 from workbench.models import call_model
 from workbench.prompts import save_prompt_version as save_prompt_version_in_db
+from workbench.runs import get_case_detail as get_case_detail_from_db
 from workbench.runs import list_runs as list_runs_from_db
 from workbench.runs import run_eval as run_eval_in_db
 from workbench.testsets import import_testset as import_testset_in_db
@@ -127,6 +128,22 @@ def compare_runs(run_a: int, run_b: int) -> dict:
     log.info("compare_runs called with run_a=%s run_b=%s", run_a, run_b)
     with open_db() as conn:
         return compare_runs_in_db(conn, run_a, run_b)
+
+
+
+@mcp.tool()
+def get_case_detail(run_id: int, case_id: str) -> dict:
+    """Show everything about one test case in one run.
+
+    case_id is the case's id from the test set, e.g. "e011" (the ids that
+    compare_runs lists). Returns the email, the expected label, the exact prompt
+    sent to the model, the model's answer or error, latency, tokens and every
+    score with its reason. reached = false means the run never got to this case.
+    Use this to explain why a case failed or regressed.
+    """
+    log.info("get_case_detail called with run_id=%s case_id=%s", run_id, case_id)
+    with open_db() as conn:
+        return get_case_detail_from_db(conn, run_id, case_id)
 
 
 if __name__ == "__main__":

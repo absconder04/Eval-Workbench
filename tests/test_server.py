@@ -77,3 +77,17 @@ def test_compare_runs_tool(workbench, monkeypatch):
     result = server.compare_runs(a, b)
     assert result["difference"] == 0.0
     assert result["counts"] == {"both_pass": 1, "both_fail": 1, "regressions": 0, "improvements": 0}
+
+
+def test_get_case_detail_tool(workbench, monkeypatch):
+    def fake_model(prompt, model, effort, max_tokens):
+        return {"text": "billing", "latency_ms": 10, "input_tokens": 50, "output_tokens": 1, "error": None}
+
+    monkeypatch.setattr(server, "call_model", fake_model)
+    testset_id = server.import_testset(str(workbench), "emails")["testset_id"]
+    prompt_id = server.save_prompt_version("classifier", "Label this email: {input}")["prompt_id"]
+    run_id = server.run_eval(prompt_id, testset_id)["run_id"]
+
+    detail = server.get_case_detail(run_id, "e002")
+    assert (detail["expected"], detail["output"]) == ("bug", "billing")
+    assert detail["prompt_sent"] == "Label this email: The app crashes when I open Settings."

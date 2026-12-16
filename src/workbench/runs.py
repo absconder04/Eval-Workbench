@@ -1,5 +1,7 @@
 """Run a prompt version over every case of a test set, and score the answers."""
 
+import json
+
 from workbench.models import call_model
 from workbench.prompts import PLACEHOLDER
 from workbench.scorers import exact_match
@@ -128,3 +130,61 @@ def list_runs(conn, limit=20):
         }
         for row in rows
     ]
+
+
+def get_case_detail(conn, run_id, case_id):
+    """Everything about one case in one run: the email, the exact prompt sent,
+    the model's answer (or error), its timing and tokens, and every score.
+
+    case_id is the case's own id from the test set file, e.g. "e011".
+    """
+    run = conn.execute(
+        "SELECT runs.id, runs.testset_id, runs.model, runs.effort, runs.max_tokens, runs.status,"
+        " prompts.name AS prompt_name, prompts.version AS prompt_version, prompts.template"
+        " FROM runs JOIN prompts ON prompts.id = runs.prompt_id WHERE runs.id = ?",
+        (run_id,),
+    ).fetchone()
+    if run is None:
+        raise ValueError(f"There is no run with id {run_id}.")
+
+    case = conn.execute(
+        "SELECT id, case_key, input, expected, category, tags FROM test_cases"
+        " WHERE testset_id = ? AND case_key = ?",
+        (run["testset_id"], case_id),
+    ).fetchone()
+    if case is None:
+        raise ValueError(f"Run {run_id}'s test set has no case with id '{case_id}'.")
+
+    # No result row means the run never reached this case (it crashed or is still running).
+    result = conn.execute(
+        "SELECT output, latency_ms, input_tokens, output_tokens, error FROM results"
+        " WHERE run_id = ? AND case_id = ?",
+        (run_id, case["id"]),
+    ).fetchone()
+    scores = conn.execute(
+        "SELECT method, score, rationale, judge_version FROM scores"
+        " WHERE run_id = ? AND case_id = ? ORDER BY method",
+        (run_id, case["id"]),
+    ).fetchall()
+
+    return {
+        "run_id": run["id"],
+        "prompt": f"{run['prompt_name']} v{run['prompt_version']}",
+        "model": run["model"],
+        "effort": run["effort"],
+        "max_tokens": run["max_tokens"],
+        "run_status": run["status"],
+        "case_id": case["case_key"],
+        "category": case["category"],
+        "tags": json.loads(case["tags"]) if case["tags"] else None,
+        "input": case["input"],
+        "expected": case["expected"],
+        "prompt_sent": fill_template(run["template"], case["input"]),
+        "reached": result is not None,
+        "output": result["output"] if result else None,
+        "error": result["error"] if result else None,
+        "latency_ms": result["latency_ms"] if result else None,
+        "input_tokens": result["input_tokens"] if result else None,
+        "output_tokens": result["output_tokens"] if result else None,
+        "scores": [dict(score) for score in scores],
+    }
