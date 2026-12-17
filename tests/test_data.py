@@ -23,6 +23,8 @@ LABELS = {"billing", "bug", "feature_request"}  # D18: lowercase English only
 # D22 + D24: v1 is never edited after use. This is its content hash; if the test
 # below fails, emails_v1.json was changed. Undo the change and put fixes in a new version.
 V1_HASH = "e5eba623ed2c"
+# D25: v2 is locked too, from its first run on 2026-12-17.
+V2_HASH = "e8b417e993c7"
 
 
 def load(path):
@@ -47,6 +49,10 @@ def test_only_known_labels(path):
 
 def test_v1_is_unchanged():
     assert content_id(load(V1_PATH)) == V1_HASH
+
+
+def test_v2_is_unchanged():
+    assert content_id(load(V2_PATH)) == V2_HASH
 
 
 def test_v2_starts_with_v1_unchanged():

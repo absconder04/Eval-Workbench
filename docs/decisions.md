@@ -136,3 +136,38 @@ How the set is built and checked:
 - If v2 is still too easy (a good prompt scores close to 100%), we add a new version later rather than editing v2.
 
 *Why:* every prompt scored 100% on v1, so a better prompt had no room to show up. Keeping v1 inside v2 shows whether a change that fixes hard cases breaks easy ones. Writing the labels before running the model keeps the test from being tuned to one model. A blind second labeller catches labels that only make sense to the person who wrote them.
+
+**D25. v2 is checked by Partner A's full review; blind labelling moves to Phase 4 (2026-12-17)**
+This replaces D24's "Blind review" point. Partner A is doing the rest of Phase 2 alone, so Partner B does not blind-label v2. Partner A read all 60 new emails and agreed with every label (they were drafted by Claude following D20, D21 and D24). That review stands in for the blind check, and v2 is locked and used now.
+- The blind human labelling is not dropped: it moves to Phase 4, where both partners label outputs independently anyway. If it then shows that a v2 label is wrong, the fix goes into a new version (`emails_v3`), never into v2.
+- A model is **not** used as the second labeller. If a Claude model's opinion decided labels, the test set would lean toward how Claude reads emails, which is the kind of tuning D24 forbids.
+- v2's content hash is now pinned in `tests/test_data.py`, like v1's.
+- `scripts/blind_labels.py` and `data/emails_v2_blind.csv` stay in the repo for Phase 4.
+
+## Design choices from Phase 1, written down (2026-12-17)
+
+These were made while building Phase 1 and recorded in CLAUDE.md. They are written here so the log is complete.
+
+**D26. How test sets and prompts are identified and saved (Phase 1 steps 2–4)**
+- **Test set identity = content.** The hash is `content_id(cases)` over the whole list, so even reordering the cases makes a new version. The name is not part of the hash: the same file imported under another name returns the existing test set with its original name.
+- **Prompt identity = template text.** The hash is `content_id(template)`; the name is not part of it. Version numbers count up per name (v1, v2...).
+- **Validate before saving.** `import_testset` and `save_prompt_version` check everything first and raise `ValueError` naming the problem. Nothing is written for bad input.
+- **One transaction per import.** The test set row and all its cases are saved together, or none are.
+- **Optional `tags`** on a case are stored as a JSON string. `expected` is required (classification task).
+- **Filling a template** uses `template.replace("{input}", text)`, not `template.format(...)`, which crashes on any other `{ }` in a prompt, such as a JSON example.
+
+*Why:* the same content must always get the same ID (reproducibility), and a half-saved or invalid test set must never exist.
+
+**D27. How runs, scoring and MCP tools work (Phase 1 steps 5–8 and Phase 2)**
+- **Thin MCP tools.** The logic lives in plain functions that take `conn` (easy to test with `:memory:`). The tools in `server.py` only open the database with `open_db()` (which runs `init_db` and always closes it) and call those functions. `import_testset` reads a relative path from the project folder.
+- **`call_model` never raises.** Failures (not logged in, usage limit, 120 s timeout, `claude` missing) come back in `error` with `text = None`, so one bad case doesn't stop a run. The prompt goes in through stdin. `latency_ms` is the model's own time.
+- **Scorers return `(score, rationale)`.** `exact_match` normalises (lowercase, trim, drop one trailing full stop). Extra words ("The label is bug") count as wrong.
+- **`run_eval` saves as it goes.** The run row and its settings are saved (status `running`) before the first call; each case's result and score are saved right after its call. A crash marks the run `failed` and keeps finished cases. All calls failing → `failed`, otherwise `done`. Errors count as wrong. Times are UTC.
+- **`max_tokens` must be at least 256**, because the model's hidden thinking counts as output tokens (run 3 on Partner B's laptop failed cases with 50).
+- **Accuracy is computed from saved scores** (`list_runs`, `compare_runs`), not stored, so an unfinished run shows its progress.
+- **`compare_runs` shows failed calls separately** (`error_a`/`error_b`, and an `errors` count per run), so a failed call isn't mistaken for a wrong answer. It refuses runs on different test sets and never declares a winner (significance comes in Phase 5).
+- **Tests inject fakes** (`call=` / `run=` arguments, or `monkeypatch` on `server.call_model`), so tests never use the subscription.
+
+*Why:* runs must be reproducible and survive failures, scores must be explainable, and tests must be free and fast.
+
+*Why:* the one person who could label blind isn't available for Phase 2. Waiting would block the baseline run on v2. A full, careful review is a weaker check than blind labelling, so we say so here and repeat the check in Phase 4.
