@@ -5,7 +5,7 @@ import pytest
 
 from workbench.db import connect, init_db
 from workbench.prompts import save_prompt_version
-from workbench.runs import fill_template, list_runs, run_eval
+from workbench.runs import fill_template, get_case_detail, list_runs, run_eval
 from workbench.testsets import import_testset
 
 CASES = [
@@ -73,10 +73,10 @@ def test_run_scores_every_case_and_reports_accuracy(setup):
 def test_run_row_stores_all_settings(setup):
     conn, prompt_id, testset_id = setup
     summary = run_eval(conn, prompt_id, testset_id, "claude-sonnet-5-5", effort="medium",
-                       max_tokens=20, call=fake_model(ANSWERS))
+                       max_tokens=300, call=fake_model(ANSWERS))
     run = conn.execute("SELECT * FROM runs WHERE id = ?", (summary["run_id"],)).fetchone()
     assert (run["prompt_id"], run["testset_id"]) == (prompt_id, testset_id)
-    assert (run["model"], run["effort"], run["max_tokens"]) == ("claude-sonnet-5-5", "medium", 20)
+    assert (run["model"], run["effort"], run["max_tokens"]) == ("claude-sonnet-5-5", "medium", 300)
     assert run["status"] == "done"
     assert run["started_at"] and run["finished_at"]
 
@@ -152,3 +152,55 @@ def test_list_runs_respects_limit(setup):
     for _ in range(3):
         run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", call=fake_model(ANSWERS))
     assert len(list_runs(conn, limit=2)) == 2
+
+
+def test_case_detail_of_a_wrong_answer(setup):
+    conn, prompt_id, testset_id = setup
+    run_id = run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", call=fake_model(ANSWERS))["run_id"]
+    detail = get_case_detail(conn, run_id, "e003")
+    assert (detail["case_id"], detail["category"], detail["prompt"]) == ("e003", "normal", "classifier v1")
+    assert (detail["input"], detail["expected"], detail["output"]) == ("Please add a dark mode.", "feature_request", "bug")
+    assert detail["prompt_sent"] == fill_template(TEMPLATE, "Please add a dark mode.")
+    assert (detail["reached"], detail["error"], detail["latency_ms"]) == (True, None, 10)
+    [score] = detail["scores"]
+    assert (score["method"], score["score"]) == ("exact_match", 0.0)
+    assert "expected 'feature_request'" in score["rationale"]
+
+
+def test_case_detail_shows_the_error(setup):
+    conn, prompt_id, testset_id = setup
+    run_id = run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5",
+                      call=fake_model({}, error="Not logged in"))["run_id"]
+    detail = get_case_detail(conn, run_id, "e001")
+    assert (detail["output"], detail["error"]) == (None, "Not logged in")
+
+
+def test_case_detail_of_a_case_the_run_never_reached(setup):
+    conn, prompt_id, testset_id = setup
+    good = fake_model(ANSWERS)
+
+    def crashing(prompt, *args):
+        if len(good.prompts) == 2:
+            raise RuntimeError("boom")
+        return good(prompt, *args)
+
+    with pytest.raises(RuntimeError):
+        run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", call=crashing)
+    detail = get_case_detail(conn, 1, "e004")
+    assert (detail["run_status"], detail["reached"], detail["output"], detail["scores"]) == ("failed", False, None, [])
+
+
+def test_case_detail_unknown_run_or_case(setup):
+    conn, prompt_id, testset_id = setup
+    run_id = run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", call=fake_model(ANSWERS))["run_id"]
+    with pytest.raises(ValueError, match="no run with id 99"):
+        get_case_detail(conn, 99, "e001")
+    with pytest.raises(ValueError, match="no case with id 'e999'"):
+        get_case_detail(conn, run_id, "e999")
+
+
+def test_small_max_tokens_is_refused_before_any_run(setup):
+    conn, prompt_id, testset_id = setup
+    with pytest.raises(ValueError, match="at least 256"):
+        run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", max_tokens=50, call=fake_model(ANSWERS))
+    assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 0

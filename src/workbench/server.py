@@ -5,9 +5,11 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
+from workbench.compare import compare_runs as compare_runs_in_db
 from workbench.db import PROJECT_ROOT, connect, init_db
 from workbench.models import call_model
 from workbench.prompts import save_prompt_version as save_prompt_version_in_db
+from workbench.runs import get_case_detail as get_case_detail_from_db
 from workbench.runs import list_runs as list_runs_from_db
 from workbench.runs import run_eval as run_eval_in_db
 from workbench.testsets import import_testset as import_testset_in_db
@@ -90,7 +92,9 @@ def run_eval(
     Get prompt_id from save_prompt_version and testset_id from import_testset.
     Every setting is saved with the run so it can be reproduced. This calls the
     model once per case, one at a time, so it takes a few seconds per case
-    (about 3 minutes for 60 cases).
+    (about 3 minutes for 60 cases). Keep max_tokens at the default 1024 unless
+    the user asks otherwise: the model's thinking counts towards it, and values
+    below 256 are refused.
     """
     log.info("run_eval called with prompt_id=%s testset_id=%s model=%s", prompt_id, testset_id, model)
     with open_db() as conn:
@@ -109,6 +113,41 @@ def list_runs(limit: int = 20) -> list[dict]:
     """
     with open_db() as conn:
         return list_runs_from_db(conn, limit)
+
+
+@mcp.tool()
+def compare_runs(run_a: int, run_b: int) -> dict:
+    """Compare run B against run A on the same test set (A = before, B = after).
+
+    Returns both runs' settings and accuracy, the difference (positive = B
+    scored higher), accuracy per category, and every case sorted into four
+    lists: regressions (A right, B wrong), improvements (A wrong, B right),
+    both_fail and both_pass. A listed case with error_a or error_b set failed
+    because the model call failed, not because the answer was wrong: say so,
+    and report each run's error count. Refuses runs on different test sets. Use this when
+    the user asks whether one prompt or model is better than another; get run
+    IDs from list_runs. It does not test whether the difference is
+    statistically significant yet, so never call B the winner from this alone.
+    """
+    log.info("compare_runs called with run_a=%s run_b=%s", run_a, run_b)
+    with open_db() as conn:
+        return compare_runs_in_db(conn, run_a, run_b)
+
+
+
+@mcp.tool()
+def get_case_detail(run_id: int, case_id: str) -> dict:
+    """Show everything about one test case in one run.
+
+    case_id is the case's id from the test set, e.g. "e011" (the ids that
+    compare_runs lists). Returns the email, the expected label, the exact prompt
+    sent to the model, the model's answer or error, latency, tokens and every
+    score with its reason. reached = false means the run never got to this case.
+    Use this to explain why a case failed or regressed.
+    """
+    log.info("get_case_detail called with run_id=%s case_id=%s", run_id, case_id)
+    with open_db() as conn:
+        return get_case_detail_from_db(conn, run_id, case_id)
 
 
 if __name__ == "__main__":

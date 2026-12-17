@@ -1,7 +1,7 @@
 # CLAUDE.md: LLM Eval Workbench (project context)
 
 > Context file for Claude Code. It describes the project, what is done, what is left,
-> and how the repo is set up. **Last updated: 2026-12-16.**
+> and how the repo is set up. **Last updated: 2026-12-17.**
 > Update the "Current state" sections whenever a PR is merged or a step is finished.
 
 ---
@@ -112,11 +112,11 @@ Always run things through uv: `uv run pytest`, `uv run python ...`, `uv add <lib
 
 GitHub has **no CI**, so the reviewer must run `uv run pytest` on their own laptop before approving.
 
-### Current state (2026-12-16)
+### Current state (2026-12-17)
 
-All of Phase 0's code and Phase 1 steps 1–7 are on `main` (PRs #1–#10 merged). The old task branches (`phase0-*`, `phase1-*`, `add-claude-md`) were deleted. `uv run pytest` on `main` gives **36 passed**.
+All of Phase 0's code and **all of Phase 1** (steps 1–8 + MCP tools) are on `main` (PRs #1–#11 merged). The old task branches (`phase0-*`, `phase1-*`, `add-claude-md`) were deleted. `uv run pytest` on `main` gives **44 passed**.
 
-Phase 1 step 8 (`list_runs`) and the MCP tool wrappers for `import_testset`, `save_prompt_version` and `run_eval` are on **`huzaifa-changes`**, pushed, **no PR yet**. `uv run pytest` there gives **44 passed**.
+Phase 2's `compare_runs` and `get_case_detail` (+ MCP tools) and the `max_tokens` minimum are on **`huzaifa-changes`**, in **PR #12** (waiting for review). `uv run pytest` there gives **57 passed**.
 
 | PR | Contains | Status |
 |---|---|---|
@@ -128,6 +128,8 @@ Phase 1 step 8 (`list_runs`) and the MCP tool wrappers for `import_testset`, `sa
 | #8 | `hashing.py`, `testsets.py`, `prompts.py` + their 3 test files (the code from #5–#7) | ✅ merged |
 | #9 | `CLAUDE.md` (personal branches, PRs #1–#8 merged) from `abdullah-changes` | ✅ merged |
 | #10 | `models.py`, `scorers.py`, `runs.py` + tests (Phase 1 steps 5–7, D23) from `huzaifa-changes` | ✅ merged |
+| #11 | `list_runs` (step 8) + MCP tools `import_testset`, `save_prompt_version`, `run_eval`, `list_runs`, `tests/test_server.py` | ✅ merged |
+| #12 | Phase 2: `compare.py` (`compare_runs`), `get_case_detail`, their MCP tools, errors shown in comparisons, `max_tokens` ≥ 256 | ⏳ waiting for review |
 
 ---
 
@@ -156,7 +158,8 @@ D:\eval-workbench\
 │   ├── prompts.py        save_prompt_version(conn, name, template)
 │   ├── models.py         call_model(prompt, model, effort, max_tokens): the ONLY place that calls Claude
 │   ├── scorers.py        normalise(text), exact_match(expected, output) -> (score, rationale)
-│   └── runs.py           fill_template, run_eval(conn, prompt_id, testset_id, model, ...), list_runs(conn, limit) [B]
+│   ├── compare.py        describe_run, compare_runs(conn, run_a, run_b) (Phase 2) [B]
+│   └── runs.py           fill_template, run_eval(conn, prompt_id, testset_id, model, ...), list_runs(conn, limit), get_case_detail(conn, run_id, case_id) [B]
 ├── tests\
 │   ├── test_smoke.py     test_package_imports(): `import workbench` must work
 │   ├── test_db.py        all 7 tables are created; init_db can run twice (2 tests)
@@ -165,8 +168,9 @@ D:\eval-workbench\
 │   ├── test_prompts.py   v1, no duplicates, v2, per-name versions, needs {input}, empty name (6 tests)
 │   ├── test_models.py    success, settings + stdin, model error, not-JSON, claude missing, timeout (6 tests, fake subprocess)
 │   ├── test_scorers.py   match, case/space/full stop ignored, mismatch reason, extra words, no answer (5 tests)
-│   ├── test_runs.py      braces kept, accuracy, run settings stored, wrong-answer reason, all calls fail, crash halfway, unknown prompt; list_runs empty, newest first + accuracy, limit (10 tests, fake model) [B]
-│   └── test_server.py    the MCP tools: import + re-import, relative path, missing file, prompt versions, run_eval then list_runs (5 tests, temp DB + fake model) [B]
+│   ├── test_runs.py      braces kept, accuracy, run settings stored, wrong-answer reason, all calls fail, crash halfway, unknown prompt; list_runs empty, newest first + accuracy, limit; get_case_detail wrong answer, error, not reached, unknown run/case; small max_tokens refused (15 tests, fake model) [B]
+│   ├── test_server.py    the MCP tools: import + re-import, relative path, missing file, prompt versions, run_eval then list_runs, compare_runs, get_case_detail (7 tests, temp DB + fake model) [B]
+│   └── test_compare.py   4 lists, overall + per-category accuracy, different test sets refused, unknown run, unfinished run, failed calls shown as errors (6 tests, fake model) [B]
 ├── data\
 │   ├── emails_v1.json    60 labelled test emails
 │   └── workbench.db      the real database, created on first use; gitignored
@@ -292,6 +296,8 @@ Key ones:
 - **`call_model` never raises.** Failures (not logged in, usage limit, timeout after 120 s, `claude` missing) come back in `error` with `text = None`, so one bad case doesn't stop a run. The prompt goes in through stdin, so text starting with `-` can't be read as an option. `latency_ms` is the model's own time (`duration_api_ms`), not CLI start-up.
 - **Scorers return `(score, rationale)`**, matching the Phase 3 interface. `exact_match` normalises (lowercase, trim, drop one trailing full stop) and gives a reason like `expected 'bug', got 'billing'`. Extra words ("The label is bug") count as wrong.
 - **`run_eval` saves as it goes.** The run row and all settings are inserted (status `running`) before the first call; each case's result and score are saved together right after its call. A crash or Ctrl+C marks the run `failed` and keeps finished cases. If every call errors, the run is `failed`; otherwise `done`. Accuracy = correct / all cases (errors count as wrong). Times use SQLite `datetime('now')` (UTC).
+- **`max_tokens` must be at least 256** (`MIN_MAX_TOKENS` in `runs.py`, checked before the run row is saved). The model's hidden thinking counts as output tokens: easy emails need ~4, but confusing ones thought for 44–198 tokens in run 4. With 50, the hardest cases failed (run 3), and the CLI retried each 4 times first.
+- **`compare_runs` shows failed calls separately:** each listed case has `error_a`/`error_b`, and each run summary has an `errors` count, so a failed call isn't mistaken for a wrong answer.
 - **Tests inject fakes:** `call_model(..., run=fake)` and `run_eval(..., call=fake)`, so tests never use the subscription.
 
 ---
@@ -314,11 +320,11 @@ Key ones:
 **Roadmap "done when" items still open:**
 - Partner A checks `claude -p` works on Windows with their login (replaces the API hello script).
 
-### Phase 1: Foundation (IN PROGRESS)
+### Phase 1: Foundation (DONE, on `main` since PR #11, 2026-12-17)
 
 **Goal:** store test sets and prompts with permanent IDs, run a prompt over every case, and score it with exact match.
 
-**Where we are:** steps 1–7 are on `main`. Step 8 (`list_runs`) and all MCP tool wrappers are done on `huzaifa-changes` (44 tests pass), waiting for a PR; merge it before the other partner edits `server.py`, to avoid conflicts. The first real run worked end to end from the terminal (see "Runs so far" below). Partner B's Claude Desktop is connected and the full flow worked by chat (import → save prompt → run → list runs; run 2 below). **Next:** PR + review, Partner A connects their Desktop to the new tools, then the Phase 1 "done when" check on both laptops.
+**Where we are:** all steps and MCP tools are on `main` (PR #11). Partner B's Claude Desktop is connected and the full flow worked by chat (runs 2–4 below). **Still open:** Partner A restarts Claude Desktop to get the new tools, checks `run_eval` finds `claude` on Windows, and runs the "done when" check.
 
 | # | Step | Owner | Status |
 |---|---|---|---|
@@ -337,7 +343,9 @@ Key ones:
 | Run | Prompt | Test set | Model | Effort | Result |
 |---|---|---|---|---|---|
 | 1 (2026-12-08) | `classifier` v1 (hash `33231782048a`) | `support-emails` v1 (60 emails) | `claude-haiku-5-5` | low, max_tokens 50 | **60/60 (100%)**, every category 100%, ~1.1–1.3 s per email, ~3 min total |
-| 2 (2026-12-16) | `classifier-short` v1 (hash `f4c7b09f0a1c`), started **from Claude Desktop** | `support-emails` v1 | `claude-haiku-5-5` | low, max_tokens 1024 | **60/60 (100%)**, 0 errors, 2 min 20 s, no Desktop timeout |
+| 2 (2026-12-16) | `classifier-short` v1 (hash `f4c7b09f0a1c`), started **from Claude Desktop** | `support-emails` v1 | `claude-haiku-5-5` | low, max_tokens 50 | **60/60 (100%)**, 0 errors, 2 min 20 s, no Desktop timeout |
+| 3 (2026-12-16) | `classifier-trap` v1, a deliberately bad prompt ("mentions money/payment/invoices → billing"), from Desktop | `support-emails` v1 | `claude-haiku-5-5` | low, **max_tokens 50** | 55/60: e009 wrong, and **4 errors** (e011, e029, e047, e051: "exceeded the 50 output token maximum"). Led to the max_tokens ≥ 256 rule |
+| 4 (2026-12-16) | `classifier-trap` v1 | `support-emails` v1 | `claude-haiku-5-5` | low, max_tokens 1024 | **56/60**, 0 errors. vs run 1: regressions e009, e011, e029, e047 (all answered `billing`). First proof that `compare_runs` catches a planted regression |
 
 ⚠️ 100% means `emails_v1` is too easy for Haiku: a worse prompt or model would have no room to show up as a lower score. The seeded 200-email benchmark (Phase 6), or harder cases in `emails_v2`, will be needed.
 
@@ -372,7 +380,7 @@ Key ones:
 
 | Phase | Goal | Main pieces |
 |---|---|---|
-| **2. Compare runs and connect to Claude** | Is v2 better than v1, overall, per category and case by case? | `compare_runs(run_a, run_b)` (refuses if the test sets differ; per-category table; 4 lists: both pass, both fail, regressions, improvements); `get_case_detail(run_id, case_id)`; good tool descriptions; full server in Desktop with `WORKBENCH_DB` set in the config; end-to-end chat test; optional MCP resources `testset://{id}` and `run-report://{id}` |
+| **2. Compare runs and connect to Claude** (IN PROGRESS: `compare_runs` and `get_case_detail` + MCP tools in PR #12; 57 tests pass; tested by chat on Partner B's Desktop. `get_case_detail` takes the case's own id, e.g. "e011", and returns the exact prompt sent. Left: optional MCP resources, harder test data, Partner A's chat test) | Is v2 better than v1, overall, per category and case by case? | `compare_runs(run_a, run_b)` (refuses if the test sets differ; per-category table; 4 lists: both pass, both fail, regressions, improvements); `get_case_detail(run_id, case_id)`; good tool descriptions; full server in Desktop with `WORKBENCH_DB` set in the config; end-to-end chat test; optional MCP resources `testset://{id}` and `run-report://{id}` |
 | **3. Smarter scoring and background runs** | Score open-ended answers; make big runs fast, safe and cheap | scorer interface `score(case, output) → (0–1, rationale)` + `score_outputs(run_id, method)`; rubric scorer (valid_json, max_words, must_contain, regex); LLM judge (output wrapped in tags and treated as data, strict JSON, Sonnet); `judge_version` = hash(model + prompt); 5 planted prompt-injection tests; async `run_eval` returning a run ID immediately + `get_run_status`; semaphore (start at 5) + exponential backoff (max 5 tries); resumable runs; cache in `models.py`; `estimate_cost` + confirmation threshold; price config file; `create_testset(task, n)`; second task: "polite reply" |
 | **4. Judge calibration** | Measure how far to trust the judge | 40–50 outputs labelled independently by both partners (CSV); human agreement + Cohen's kappa first; `add_human_labels`; `calibrate_judge(judge_version, label_set)` (agreement, kappa, confusion matrix); bias probes (length, self-preference); trust gate: uncalibrated judges produce warnings and are marked "untrusted" in `compare_runs` |
 | **5. Statistical significance** | Say honestly whether a difference is real | `stats.py`: flip table, exact McNemar, paired bootstrap 95% CI (10,000 resamples, fixed seed), per-category CIs with a "too few cases" warning below ~20, sample-size advice; plain-language verdicts (never declare a winner when not significant); A/A simulation test |
@@ -410,4 +418,6 @@ On Partner B's Mac (zsh), the same `uv` and `git` commands work. The leak check 
 - **Stacked PRs trap (2026-12-01):** PRs #5–#7 each targeted the previous step's branch instead of `main`. Their base branches were not deleted after merging, so GitHub merged them into those old branches. They showed "Merged" but never reached `main`, and PR #8 had to bring the code over. Before clicking Merge, always check that the PR says "wants to merge into `main`". (Personal branches with PRs straight to `main` avoid this.)
 - **A perfect score isn't good news by itself (2026-12-08).** Run 1 scored 60/60, which means the test set can't show a regression. A useful test set has cases the model sometimes gets wrong.
 - **Secrets pasted into chat are leaked.** A GitHub token was once pasted into a Claude chat; it had to be revoked. Log in with `gh auth login` instead.
+- **`max_tokens` counts the model's thinking (2026-12-16).** Run 3 used `max_tokens 50`, chosen by Claude Desktop on its own. The confusing emails needed more tokens to think, so exactly those calls failed and looked like regressions. Keep the default 1024; `run_eval` now refuses values below 256.
+- **Claude Desktop picks tool settings itself.** It started a run nobody asked for, and chose `max_tokens 50`. Read the tool call before clicking Allow.
 - **Close ≠ approve.** "Close pull request" rejects a PR. Approving is **Files changed → Review changes → Approve → Submit review**, then **Merge pull request**. A closed PR can be reopened as long as its branches still exist.
