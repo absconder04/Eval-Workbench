@@ -1,7 +1,7 @@
 # CLAUDE.md: LLM Eval Workbench (project context)
 
 > Context file for Claude Code. It describes the project, what is done, what is left,
-> and how the repo is set up. **Last updated: 2026-12-17** (after PR #12 merged and Partner A's first run).
+> and how the repo is set up. **Last updated: 2026-12-17** (after PR #12 merged and Partner A's runs 1–3).
 > Update the "Current state" sections whenever a PR is merged or a step is finished.
 
 ---
@@ -350,6 +350,8 @@ Key ones:
 | Run | Prompt | Test set | Model | Effort | Result |
 |---|---|---|---|---|---|
 | 1 (2026-12-17) | `classifier` v1, prompt ID 1 (hash `35ff5b0e140f`), started through Claude Code's MCP connection | `support-emails` v1, test set ID 1 (60 emails, imported the same day) | `claude-haiku-5-5` | low, max_tokens 1024 | **60/60 (100%)**, 0 errors |
+| 2 (2026-12-17) | `classifier` v1, prompt ID 1 | `support-emails` v1, test set ID 1 | `claude-haiku-5-5` | low, **max_tokens 256** (the minimum) | **60/60 (100%)**, 0 errors. 256 is enough for this prompt: no email ran out of output tokens |
+| 3 (2026-12-17) | `classifier` v2, prompt ID 2 (hash `b801a018d0d8`): v1 plus the trap rule "If the email mentions money, payment or invoices, the label is billing." (put after the label list, before "Reply with only the label.") | `support-emails` v1, test set ID 1 | `claude-haiku-5-5` | low, max_tokens 256 | **56/60 (93.3%)**, 0 errors. `compare_runs(2, 3)`: 4 regressions, 0 improvements: e009, e011, e029 (normal → 90%) and e047 (mixed_topic → 86%), all answered `billing`. The **same 4 cases** as Partner B's run 4, so the planted regression is caught on both laptops |
 
 ⚠️ Partner A's `classifier` v1 is **not** the same prompt as Partner B's `classifier` v1: the hashes differ (`35ff5b0e140f` vs `33231782048a`), so the template texts differ. Same name and version on two laptops doesn't mean same prompt; compare hashes.
 
