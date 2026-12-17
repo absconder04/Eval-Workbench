@@ -1,7 +1,7 @@
 # CLAUDE.md: LLM Eval Workbench (project context)
 
 > Context file for Claude Code. It describes the project, what is done, what is left,
-> and how the repo is set up. **Last updated: 2026-12-17.**
+> and how the repo is set up. **Last updated: 2026-12-17** (after PR #12 merged).
 > Update the "Current state" sections whenever a PR is merged or a step is finished.
 
 ---
@@ -114,9 +114,7 @@ GitHub has **no CI**, so the reviewer must run `uv run pytest` on their own lapt
 
 ### Current state (2026-12-17)
 
-All of Phase 0's code and **all of Phase 1** (steps 1–8 + MCP tools) are on `main` (PRs #1–#11 merged). The old task branches (`phase0-*`, `phase1-*`, `add-claude-md`) were deleted. `uv run pytest` on `main` gives **44 passed**.
-
-Phase 2's `compare_runs` and `get_case_detail` (+ MCP tools) and the `max_tokens` minimum are on **`huzaifa-changes`**, in **PR #12** (waiting for review). `uv run pytest` there gives **57 passed**.
+All of Phase 0's code, **all of Phase 1** (steps 1–8 + MCP tools) and Phase 2's `compare_runs` and `get_case_detail` (+ MCP tools, `max_tokens` minimum) are on `main` (PRs #1–#12 merged). The old task branches (`phase0-*`, `phase1-*`, `add-claude-md`) were deleted. `uv run pytest` on `main` gives **57 passed** (checked on Partner A's Windows laptop, 2026-12-17).
 
 | PR | Contains | Status |
 |---|---|---|
@@ -129,13 +127,13 @@ Phase 2's `compare_runs` and `get_case_detail` (+ MCP tools) and the `max_tokens
 | #9 | `CLAUDE.md` (personal branches, PRs #1–#8 merged) from `abdullah-changes` | ✅ merged |
 | #10 | `models.py`, `scorers.py`, `runs.py` + tests (Phase 1 steps 5–7, D23) from `huzaifa-changes` | ✅ merged |
 | #11 | `list_runs` (step 8) + MCP tools `import_testset`, `save_prompt_version`, `run_eval`, `list_runs`, `tests/test_server.py` | ✅ merged |
-| #12 | Phase 2: `compare.py` (`compare_runs`), `get_case_detail`, their MCP tools, errors shown in comparisons, `max_tokens` ≥ 256 | ⏳ waiting for review |
+| #12 | Phase 2: `compare.py` (`compare_runs`), `get_case_detail`, their MCP tools, errors shown in comparisons, `max_tokens` ≥ 256 | ✅ merged (2026-12-17) |
 
 ---
 
 ## 6. File structure
 
-### What exists now (on `main`, plus `[B]` = only on `huzaifa-changes`)
+### What exists now (on `main`)
 
 ```
 D:\eval-workbench\
@@ -150,7 +148,7 @@ D:\eval-workbench\
 ├── .venv\               virtual environment (gitignored, created by uv sync)
 ├── src\workbench\
 │   ├── __init__.py       package marker (created by uv)
-│   ├── server.py         MCPServer("eval-workbench"): open_db() helper + tools add, import_testset, save_prompt_version, run_eval, list_runs [B]
+│   ├── server.py         MCPServer("eval-workbench"): open_db() helper + tools add, import_testset, save_prompt_version, run_eval, list_runs, compare_runs, get_case_detail
 │   ├── schema.sql        the 7 tables, CREATE TABLE IF NOT EXISTS, commented line by line
 │   ├── db.py             connect(db_path=None), init_db(conn)
 │   ├── hashing.py        content_id(obj): JSON with sorted keys -> SHA-256 -> first 12 chars
@@ -158,8 +156,8 @@ D:\eval-workbench\
 │   ├── prompts.py        save_prompt_version(conn, name, template)
 │   ├── models.py         call_model(prompt, model, effort, max_tokens): the ONLY place that calls Claude
 │   ├── scorers.py        normalise(text), exact_match(expected, output) -> (score, rationale)
-│   ├── compare.py        describe_run, compare_runs(conn, run_a, run_b) (Phase 2) [B]
-│   └── runs.py           fill_template, run_eval(conn, prompt_id, testset_id, model, ...), list_runs(conn, limit), get_case_detail(conn, run_id, case_id) [B]
+│   ├── compare.py        describe_run, compare_runs(conn, run_a, run_b) (Phase 2)
+│   └── runs.py           fill_template, run_eval(conn, prompt_id, testset_id, model, ...), list_runs(conn, limit), get_case_detail(conn, run_id, case_id)
 ├── tests\
 │   ├── test_smoke.py     test_package_imports(): `import workbench` must work
 │   ├── test_db.py        all 7 tables are created; init_db can run twice (2 tests)
@@ -168,9 +166,9 @@ D:\eval-workbench\
 │   ├── test_prompts.py   v1, no duplicates, v2, per-name versions, needs {input}, empty name (6 tests)
 │   ├── test_models.py    success, settings + stdin, model error, not-JSON, claude missing, timeout (6 tests, fake subprocess)
 │   ├── test_scorers.py   match, case/space/full stop ignored, mismatch reason, extra words, no answer (5 tests)
-│   ├── test_runs.py      braces kept, accuracy, run settings stored, wrong-answer reason, all calls fail, crash halfway, unknown prompt; list_runs empty, newest first + accuracy, limit; get_case_detail wrong answer, error, not reached, unknown run/case; small max_tokens refused (15 tests, fake model) [B]
-│   ├── test_server.py    the MCP tools: import + re-import, relative path, missing file, prompt versions, run_eval then list_runs, compare_runs, get_case_detail (7 tests, temp DB + fake model) [B]
-│   └── test_compare.py   4 lists, overall + per-category accuracy, different test sets refused, unknown run, unfinished run, failed calls shown as errors (6 tests, fake model) [B]
+│   ├── test_runs.py      braces kept, accuracy, run settings stored, wrong-answer reason, all calls fail, crash halfway, unknown prompt; list_runs empty, newest first + accuracy, limit; get_case_detail wrong answer, error, not reached, unknown run/case; small max_tokens refused (15 tests, fake model)
+│   ├── test_server.py    the MCP tools: import + re-import, relative path, missing file, prompt versions, run_eval then list_runs, compare_runs, get_case_detail (7 tests, temp DB + fake model)
+│   └── test_compare.py   4 lists, overall + per-category accuracy, different test sets refused, unknown run, unfinished run, failed calls shown as errors (6 tests, fake model)
 ├── data\
 │   ├── emails_v1.json    60 labelled test emails
 │   └── workbench.db      the real database, created on first use; gitignored
@@ -185,7 +183,7 @@ D:\eval-workbench\
 src\workbench\
 ├── scorers.py      Phase 3: rubric and llm_judge scorers join exact_match
 ├── stats.py        Phase 5: McNemar, bootstrap CI, sample size
-└── server.py       more thin MCP tools: compare_runs, get_case_detail (Phase 2)...
+└── server.py       more thin MCP tools (Phase 3: score_outputs, get_run_status, estimate_cost...)
 docs\vision.md         Phase 0 step 1 (postponed)
 ```
 `scripts\hello_api.py` is no longer needed: D23 replaced the API key step.
@@ -318,7 +316,7 @@ Key ones:
 | Partner B: clone, `uv sync`, `uv run pytest` | ✅ (2026-12-08, macOS) |
 
 **Roadmap "done when" items still open:**
-- Partner A checks `claude -p` works on Windows with their login (replaces the API hello script).
+- ✅ Partner A: `claude -p` works on Windows (2026-12-17: `call_model` from the terminal returned `bug` in ~1 s). Still to check: Claude Desktop finding `claude` when it starts the server.
 
 ### Phase 1: Foundation (DONE, on `main` since PR #11, 2026-12-17)
 
@@ -330,12 +328,12 @@ Key ones:
 |---|---|---|---|
 | 1 | `schema.sql` (7 tables) + `db.py` (`connect`, `init_db`) + `tests/test_db.py` (2 tests) | A | ✅ on `main` |
 | 2 | `hashing.py`: `content_id(obj)` = JSON with sorted keys → SHA-256 → first 12 chars, plus `tests/test_hashing.py` (4 tests) | A | ✅ on `main` |
-| 3 | `src/workbench/testsets.py`: `import_testset(conn, path, name)` validates the cases (non-empty id/input/expected/category, no repeated ids; `ValueError` otherwise), reuses an existing test set with the same content hash, and otherwise inserts version N+1 for that name plus all its cases in one transaction. 5 tests in `tests/test_testsets.py`. | A | ✅ function on `main`; ✅ MCP tool on `huzaifa-changes` |
-| 4 | `src/workbench/prompts.py`: `save_prompt_version(conn, name, template)` rejects an empty name or template, or a template without `{input}` (`ValueError`). Its hash is `content_id(template)`. The same template returns the existing prompt; a changed one gets version N+1 for that name. 6 tests in `tests/test_prompts.py`. | A | ✅ function on `main`; ✅ MCP tool on `huzaifa-changes` |
+| 3 | `src/workbench/testsets.py`: `import_testset(conn, path, name)` validates the cases (non-empty id/input/expected/category, no repeated ids; `ValueError` otherwise), reuses an existing test set with the same content hash, and otherwise inserts version N+1 for that name plus all its cases in one transaction. 5 tests in `tests/test_testsets.py`. | A | ✅ function on `main`; ✅ MCP tool on `main` |
+| 4 | `src/workbench/prompts.py`: `save_prompt_version(conn, name, template)` rejects an empty name or template, or a template without `{input}` (`ValueError`). Its hash is `content_id(template)`. The same template returns the existing prompt; a changed one gets version N+1 for that name. 6 tests in `tests/test_prompts.py`. | A | ✅ function on `main`; ✅ MCP tool on `main` |
 | 5 | `models.py`: `call_model(prompt, model, effort, max_tokens)` → text, latency_ms, input_tokens, output_tokens, error, via `claude -p` (D23). 6 tests in `tests/test_models.py`. | B | ✅ on `main` |
-| 6 | `runs.py`: `run_eval(conn, prompt_id, testset_id, model, effort, max_tokens)` (simple loop, one case at a time). 7 tests in `tests/test_runs.py`. | B | ✅ function on `main`; ✅ MCP tool on `huzaifa-changes` |
+| 6 | `runs.py`: `run_eval(conn, prompt_id, testset_id, model, effort, max_tokens)` (simple loop, one case at a time). 7 tests in `tests/test_runs.py`. | B | ✅ function on `main`; ✅ MCP tool on `main` |
 | 7 | `scorers.py`: exact-match scorer (lowercase, trim, strip trailing full stop) → `scores` with method `exact_match`. 5 tests in `tests/test_scorers.py`. | B | ✅ on `main` |
-| 8 | `list_runs(conn, limit=20)` in `runs.py` (newest first; prompt/test set as "name vN", model, effort, status, correct/num_cases, accuracy, start/finish times) + `list_runs` MCP tool in `server.py`. 3 tests in `tests/test_runs.py`. | B | ✅ on `huzaifa-changes` |
+| 8 | `list_runs(conn, limit=20)` in `runs.py` (newest first; prompt/test set as "name vN", model, effort, status, correct/num_cases, accuracy, start/finish times) + `list_runs` MCP tool in `server.py`. 3 tests in `tests/test_runs.py`. | B | ✅ on `main` |
 | 9 | `FakeModel` + tests (hashing, import, scoring, full run) so tests cost nothing | B | mostly done: fakes are injected in `test_models.py` and `test_runs.py` |
 
 **Runs so far** (in Partner B's local `data/workbench.db`; each laptop has its own database):
@@ -380,7 +378,7 @@ Key ones:
 
 | Phase | Goal | Main pieces |
 |---|---|---|
-| **2. Compare runs and connect to Claude** (IN PROGRESS: `compare_runs` and `get_case_detail` + MCP tools in PR #12; 57 tests pass; tested by chat on Partner B's Desktop. `get_case_detail` takes the case's own id, e.g. "e011", and returns the exact prompt sent. Left: optional MCP resources, harder test data, Partner A's chat test) | Is v2 better than v1, overall, per category and case by case? | `compare_runs(run_a, run_b)` (refuses if the test sets differ; per-category table; 4 lists: both pass, both fail, regressions, improvements); `get_case_detail(run_id, case_id)`; good tool descriptions; full server in Desktop with `WORKBENCH_DB` set in the config; end-to-end chat test; optional MCP resources `testset://{id}` and `run-report://{id}` |
+| **2. Compare runs and connect to Claude** (IN PROGRESS: `compare_runs` and `get_case_detail` + MCP tools on `main` (PR #12); 57 tests pass; tested by chat on Partner B's Desktop. `get_case_detail` takes the case's own id, e.g. "e011", and returns the exact prompt sent. Left: optional MCP resources, harder test data, Partner A's chat test) | Is v2 better than v1, overall, per category and case by case? | `compare_runs(run_a, run_b)` (refuses if the test sets differ; per-category table; 4 lists: both pass, both fail, regressions, improvements); `get_case_detail(run_id, case_id)`; good tool descriptions; full server in Desktop with `WORKBENCH_DB` set in the config; end-to-end chat test; optional MCP resources `testset://{id}` and `run-report://{id}` |
 | **3. Smarter scoring and background runs** | Score open-ended answers; make big runs fast, safe and cheap | scorer interface `score(case, output) → (0–1, rationale)` + `score_outputs(run_id, method)`; rubric scorer (valid_json, max_words, must_contain, regex); LLM judge (output wrapped in tags and treated as data, strict JSON, Sonnet); `judge_version` = hash(model + prompt); 5 planted prompt-injection tests; async `run_eval` returning a run ID immediately + `get_run_status`; semaphore (start at 5) + exponential backoff (max 5 tries); resumable runs; cache in `models.py`; `estimate_cost` + confirmation threshold; price config file; `create_testset(task, n)`; second task: "polite reply" |
 | **4. Judge calibration** | Measure how far to trust the judge | 40–50 outputs labelled independently by both partners (CSV); human agreement + Cohen's kappa first; `add_human_labels`; `calibrate_judge(judge_version, label_set)` (agreement, kappa, confusion matrix); bias probes (length, self-preference); trust gate: uncalibrated judges produce warnings and are marked "untrusted" in `compare_runs` |
 | **5. Statistical significance** | Say honestly whether a difference is real | `stats.py`: flip table, exact McNemar, paired bootstrap 95% CI (10,000 resamples, fixed seed), per-category CIs with a "too few cases" warning below ~20, sample-size advice; plain-language verdicts (never declare a winner when not significant); A/A simulation test |
