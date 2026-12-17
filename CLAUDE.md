@@ -1,7 +1,7 @@
 # CLAUDE.md: LLM Eval Workbench (project context)
 
 > Context file for Claude Code. It describes the project, what is done, what is left,
-> and how the repo is set up. **Last updated: 2026-12-17** (after PR #12 merged).
+> and how the repo is set up. **Last updated: 2026-12-17** (after PR #12 merged and Partner A's first run).
 > Update the "Current state" sections whenever a PR is merged or a step is finished.
 
 ---
@@ -316,13 +316,13 @@ Key ones:
 | Partner B: clone, `uv sync`, `uv run pytest` | ✅ (2026-12-08, macOS) |
 
 **Roadmap "done when" items still open:**
-- ✅ Partner A: `claude -p` works on Windows (2026-12-17: `call_model` from the terminal returned `bug` in ~1 s). Still to check: Claude Desktop finding `claude` when it starts the server.
+- ✅ Partner A: `claude -p` works on Windows (2026-12-17: `call_model` from the terminal returned `bug` in ~1 s). ✅ The MCP server runs `claude` on Windows too (2026-12-17: Partner A's run 1, started through **Claude Code's** MCP connection, 60/60 with 0 errors). Still to check: Claude Desktop finding `claude` when **it** starts the server (Desktop starts it its own way).
 
 ### Phase 1: Foundation (DONE, on `main` since PR #11, 2026-12-17)
 
 **Goal:** store test sets and prompts with permanent IDs, run a prompt over every case, and score it with exact match.
 
-**Where we are:** all steps and MCP tools are on `main` (PR #11). Partner B's Claude Desktop is connected and the full flow worked by chat (runs 2–4 below). **Still open:** Partner A restarts Claude Desktop to get the new tools, checks `run_eval` finds `claude` on Windows, and runs the "done when" check.
+**Where we are:** all steps and MCP tools are on `main` (PR #11). Partner B's Claude Desktop is connected and the full flow worked by chat (runs 2–4 below). Partner A ran the full flow (import → save prompt → `run_eval`) through **Claude Code's** MCP connection on 2026-12-17 (Partner A's run 1 below). **Still open for Partner A:** re-import `emails_v1.json` and check it returns test set ID 1 with `already_existed: true`; restart Claude Desktop to get the new tools and check `run_eval` from a Desktop chat finds `claude`.
 
 | # | Step | Owner | Status |
 |---|---|---|---|
@@ -344,6 +344,14 @@ Key ones:
 | 2 (2026-12-16) | `classifier-short` v1 (hash `f4c7b09f0a1c`), started **from Claude Desktop** | `support-emails` v1 | `claude-haiku-5-5` | low, max_tokens 50 | **60/60 (100%)**, 0 errors, 2 min 20 s, no Desktop timeout |
 | 3 (2026-12-16) | `classifier-trap` v1, a deliberately bad prompt ("mentions money/payment/invoices → billing"), from Desktop | `support-emails` v1 | `claude-haiku-5-5` | low, **max_tokens 50** | 55/60: e009 wrong, and **4 errors** (e011, e029, e047, e051: "exceeded the 50 output token maximum"). Led to the max_tokens ≥ 256 rule |
 | 4 (2026-12-16) | `classifier-trap` v1 | `support-emails` v1 | `claude-haiku-5-5` | low, max_tokens 1024 | **56/60**, 0 errors. vs run 1: regressions e009, e011, e029, e047 (all answered `billing`). First proof that `compare_runs` catches a planted regression |
+
+**Partner A's runs** (in Partner A's local `D:\eval-workbench\data\workbench.db`, a fresh database, so the IDs start again at 1):
+
+| Run | Prompt | Test set | Model | Effort | Result |
+|---|---|---|---|---|---|
+| 1 (2026-12-17) | `classifier` v1, prompt ID 1 (hash `35ff5b0e140f`), started through Claude Code's MCP connection | `support-emails` v1, test set ID 1 (60 emails, imported the same day) | `claude-haiku-5-5` | low, max_tokens 1024 | **60/60 (100%)**, 0 errors |
+
+⚠️ Partner A's `classifier` v1 is **not** the same prompt as Partner B's `classifier` v1: the hashes differ (`35ff5b0e140f` vs `33231782048a`), so the template texts differ. Same name and version on two laptops doesn't mean same prompt; compare hashes.
 
 ⚠️ 100% means `emails_v1` is too easy for Haiku: a worse prompt or model would have no room to show up as a lower score. The seeded 200-email benchmark (Phase 6), or harder cases in `emails_v2`, will be needed.
 
