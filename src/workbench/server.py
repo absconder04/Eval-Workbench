@@ -9,6 +9,7 @@ from workbench.compare import compare_runs as compare_runs_in_db
 from workbench.db import PROJECT_ROOT, connect, init_db
 from workbench.models import call_model
 from workbench.prompts import save_prompt_version as save_prompt_version_in_db
+from workbench.reports import run_report, testset_report
 from workbench.runs import get_case_detail as get_case_detail_from_db
 from workbench.runs import list_runs as list_runs_from_db
 from workbench.runs import run_eval as run_eval_in_db
@@ -50,7 +51,8 @@ def import_testset(path: str, name: str) -> dict:
 
     The file must be a JSON list of cases, each with "id", "input", "expected"
     and "category". A relative path is read from the project folder, e.g.
-    "data/emails_v1.json". Importing the same content again is safe: it returns
+    "data/emails_v1.json" (60 easy emails) or "data/emails_v2.json" (v1 plus 60
+    harder ones; the current set). Importing the same content again is safe: it returns
     the existing test set (already_existed = true) instead of a copy. Changed
     content becomes a new version under the same name.
     """
@@ -91,8 +93,8 @@ def run_eval(
 
     Get prompt_id from save_prompt_version and testset_id from import_testset.
     Every setting is saved with the run so it can be reproduced. This calls the
-    model once per case, one at a time, so it takes a few seconds per case
-    (about 3 minutes for 60 cases). Keep max_tokens at the default 1024 unless
+    model once per case, one at a time, about 1-3 seconds per case: tell the user
+    a 60-case test set takes about 2-3 minutes and a 120-case one about 5. Keep max_tokens at the default 1024 unless
     the user asks otherwise: the model's thinking counts towards it, and values
     below 256 are refused.
     """
@@ -148,6 +150,42 @@ def get_case_detail(run_id: int, case_id: str) -> dict:
     log.info("get_case_detail called with run_id=%s case_id=%s", run_id, case_id)
     with open_db() as conn:
         return get_case_detail_from_db(conn, run_id, case_id)
+
+
+# Resources: read-only pages Claude can open by address, e.g. "run-report://5".
+# The {id} part of the address arrives as text, so it is turned into a number first.
+
+
+def _to_id(text, what):
+    if not text.isdigit():
+        raise ValueError(f"The {what} id must be a whole number, got {text!r}.")
+    return int(text)
+
+
+@mcp.resource(
+    "testset://{testset_id}",
+    name="testset",
+    description="A test set as a Markdown table: name, version, content hash, label and "
+    "category counts, and every case (id, category, expected label, input).",
+    mime_type="text/markdown",
+)
+def testset_resource(testset_id: str) -> str:
+    log.info("testset resource read: %s", testset_id)
+    with open_db() as conn:
+        return testset_report(conn, _to_id(testset_id, "test set"))
+
+
+@mcp.resource(
+    "run-report://{run_id}",
+    name="run-report",
+    description="One run's report in Markdown: settings, accuracy overall and per category, "
+    "every wrong case with the model's answer, and the prompt template used.",
+    mime_type="text/markdown",
+)
+def run_report_resource(run_id: str) -> str:
+    log.info("run-report resource read: %s", run_id)
+    with open_db() as conn:
+        return run_report(conn, _to_id(run_id, "run"))
 
 
 if __name__ == "__main__":
