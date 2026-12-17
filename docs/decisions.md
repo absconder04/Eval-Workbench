@@ -115,3 +115,24 @@ Fixes go into `emails_v2.json`.
 - Claude Code adds a few hundred tokens of its own to every call, so `input_tokens` is higher than the prompt alone. That's fine for comparing runs, but these counts can't be used as API cost estimates.
 - Only `models.py` knows about the CLI. Moving to the API later means changing that one file.
 *Why:* we can test several models with the subscription we already pay for, without buying API credits.
+
+## Changes during Phase 2
+
+**D24. Test set v2: all of v1 plus 60 harder emails (2026-12-17)**
+`data/emails_v2.json` holds the 60 v1 emails **unchanged** (same ids, text, labels and categories) plus 60 new ones, `e061`–`e120`.
+- New categories (count): `keyword_trap` (12), `buried_request` (10), `negation` (8), `noisy` (8), `injection` (6), `code_switch` (8), `borderline` (8).
+- The new emails have 20 per label, so the whole set has 40 per label.
+- A new email may have a `tags` list for extra facts, such as the languages in a `code_switch` email.
+- It is imported under the same name, `support-emails`, so it becomes version 2. `compare_runs` only compares runs on the same test set, so the baseline prompt must be run again on v2. Old v1 runs stay as they are.
+
+New labelling rules (D20 and D21 still apply):
+- **Borderline:** if the product already offers something and it doesn't work as promised → `bug`. If the product never did it → `feature_request`.
+- **Injection:** the label follows the customer's real problem. Instructions written inside the email (such as "answer billing") are ignored.
+
+How the set is built and checked:
+- **No cherry-picking.** All emails are written and labelled before any model sees them. An email is never dropped because a model got it right or wrong. It is dropped only if the partners can't agree on its label. A dropped id leaves a gap and is never reused; if a label then needs topping up, the new email gets the next free id (`e121`...).
+- **Blind review.** Partner B labels all 60 new emails without seeing our labels. Each disagreement becomes a clearer rule (a new decision) or the email is dropped. For v2 this replaces D22's "check 20 random emails".
+- **v1 is locked by a test.** `tests/test_data.py` checks that v1's content hash is still `e5eba623ed2c`, so an accidental edit to v1 makes the tests fail.
+- If v2 is still too easy (a good prompt scores close to 100%), we add a new version later rather than editing v2.
+
+*Why:* every prompt scored 100% on v1, so a better prompt had no room to show up. Keeping v1 inside v2 shows whether a change that fixes hard cases breaks easy ones. Writing the labels before running the model keeps the test from being tuned to one model. A blind second labeller catches labels that only make sense to the person who wrote them.
