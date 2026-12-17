@@ -1,0 +1,63 @@
+"""Tests for the MCP tools. Each test gets its own temporary database file and a fake model."""
+import json
+
+import pytest
+
+from workbench import server
+
+CASES = [
+    {"id": "e001", "input": "I was charged twice this month.", "expected": "billing", "category": "normal"},
+    {"id": "e002", "input": "The app crashes when I open Settings.", "expected": "bug", "category": "normal"},
+]
+
+
+@pytest.fixture
+def workbench(tmp_path, monkeypatch):
+    """Point the tools at a throwaway database and write a small test set file."""
+    monkeypatch.setenv("WORKBENCH_DB", str(tmp_path / "test.db"))
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps(CASES), encoding="utf-8")
+    return path
+
+
+def test_import_testset_tool_and_reimport(workbench):
+    first = server.import_testset(str(workbench), "emails")
+    again = server.import_testset(str(workbench), "emails")
+    assert (first["version"], first["num_cases"], first["already_existed"]) == (1, 2, False)
+    assert again["testset_id"] == first["testset_id"]
+    assert again["already_existed"] is True
+
+
+def test_import_testset_relative_path_uses_project_folder(workbench):
+    result = server.import_testset("data/emails_v1.json", "support-emails")
+    assert result["num_cases"] == 60
+
+
+def test_import_testset_missing_file(workbench):
+    with pytest.raises(ValueError, match="No file found"):
+        server.import_testset("data/does_not_exist.json", "emails")
+
+
+def test_save_prompt_version_tool(workbench):
+    v1 = server.save_prompt_version("classifier", "Label this email: {input}")
+    v2 = server.save_prompt_version("classifier", "Label this support email: {input}")
+    assert (v1["version"], v2["version"]) == (1, 2)
+    with pytest.raises(ValueError, match="input"):
+        server.save_prompt_version("classifier", "no placeholder here")
+
+
+def test_run_eval_tool_then_list_runs(workbench, monkeypatch):
+    def fake_model(prompt, model, effort, max_tokens):
+        return {"text": "billing", "latency_ms": 10, "input_tokens": 50, "output_tokens": 1, "error": None}
+
+    monkeypatch.setattr(server, "call_model", fake_model)
+    testset_id = server.import_testset(str(workbench), "emails")["testset_id"]
+    prompt_id = server.save_prompt_version("classifier", "Label this email: {input}")["prompt_id"]
+
+    summary = server.run_eval(prompt_id, testset_id, effort="medium", max_tokens=20)
+    assert (summary["status"], summary["correct"], summary["accuracy"]) == ("done", 1, 0.5)
+
+    [run] = server.list_runs()
+    assert run["run_id"] == summary["run_id"]
+    assert (run["model"], run["effort"], run["max_tokens"]) == ("claude-haiku-5-5", "medium", 20)
+    assert run["accuracy"] == 0.5

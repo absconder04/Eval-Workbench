@@ -5,7 +5,7 @@ import pytest
 
 from workbench.db import connect, init_db
 from workbench.prompts import save_prompt_version
-from workbench.runs import fill_template, run_eval
+from workbench.runs import fill_template, list_runs, run_eval
 from workbench.testsets import import_testset
 
 CASES = [
@@ -123,3 +123,32 @@ def test_unknown_prompt_raises_and_creates_no_run(setup):
     with pytest.raises(ValueError, match="prompt"):
         run_eval(conn, 999, testset_id, "claude-haiku-5-5", call=fake_model(ANSWERS))
     assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 0
+
+
+def test_list_runs_empty_database(setup):
+    conn, _, _ = setup
+    assert list_runs(conn) == []
+
+
+def test_list_runs_shows_newest_first_with_accuracy(setup):
+    conn, prompt_id, testset_id = setup
+    first = run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", call=fake_model(ANSWERS))
+    second = run_eval(conn, prompt_id, testset_id, "claude-sonnet-5-5", effort="medium",
+                      call=fake_model({}, error="Not logged in"))
+    runs = list_runs(conn)
+    assert [r["run_id"] for r in runs] == [second["run_id"], first["run_id"]]
+    newest, oldest = runs
+    assert oldest["prompt"] == "classifier v1"
+    assert oldest["testset"] == "emails v1"
+    assert (oldest["model"], oldest["status"]) == ("claude-haiku-5-5", "done")
+    assert (oldest["correct"], oldest["num_cases"], oldest["accuracy"]) == (3, 4, 0.75)
+    assert oldest["started_at"] and oldest["finished_at"]
+    assert (newest["model"], newest["effort"], newest["status"]) == ("claude-sonnet-5-5", "medium", "failed")
+    assert newest["accuracy"] == 0.0
+
+
+def test_list_runs_respects_limit(setup):
+    conn, prompt_id, testset_id = setup
+    for _ in range(3):
+        run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", call=fake_model(ANSWERS))
+    assert len(list_runs(conn, limit=2)) == 2

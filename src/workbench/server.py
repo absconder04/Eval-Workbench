@@ -1,7 +1,16 @@
-"""Phase 0: the smallest possible MCP server, with one tool."""
+"""The MCP server: thin tools that open the database and call our plain functions."""
 import logging
+from contextlib import contextmanager
+from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
+
+from workbench.db import PROJECT_ROOT, connect, init_db
+from workbench.models import call_model
+from workbench.prompts import save_prompt_version as save_prompt_version_in_db
+from workbench.runs import list_runs as list_runs_from_db
+from workbench.runs import run_eval as run_eval_in_db
+from workbench.testsets import import_testset as import_testset_in_db
 
 # IMPORTANT: never use print() in this file. Claude Desktop talks to the
 # server through the same channel print() writes to, so a print breaks the
@@ -12,6 +21,17 @@ log = logging.getLogger("workbench")
 mcp = MCPServer("eval-workbench")
 
 
+@contextmanager
+def open_db():
+    """Open the database for one tool call, make sure the tables exist, close it after."""
+    conn = connect()
+    try:
+        init_db(conn)  # a fresh laptop has no tables yet
+        yield conn
+    finally:
+        conn.close()
+
+
 @mcp.tool()
 def add(a: int, b: int) -> int:
     """Add two whole numbers and return the sum.
@@ -20,6 +40,75 @@ def add(a: int, b: int) -> int:
     """
     log.info("add called with a=%s b=%s", a, b)
     return a + b
+
+
+@mcp.tool()
+def import_testset(path: str, name: str) -> dict:
+    """Import a test set from a JSON file and return its permanent test set ID.
+
+    The file must be a JSON list of cases, each with "id", "input", "expected"
+    and "category". A relative path is read from the project folder, e.g.
+    "data/emails_v1.json". Importing the same content again is safe: it returns
+    the existing test set (already_existed = true) instead of a copy. Changed
+    content becomes a new version under the same name.
+    """
+    file = Path(path)
+    if not file.is_absolute():
+        file = PROJECT_ROOT / file  # Claude Desktop starts us in another folder
+    if not file.is_file():
+        raise ValueError(f"No file found at {file}.")
+    log.info("import_testset called with path=%s name=%s", file, name)
+    with open_db() as conn:
+        return import_testset_in_db(conn, file, name)
+
+
+@mcp.tool()
+def save_prompt_version(name: str, template: str) -> dict:
+    """Save a prompt template and return its permanent prompt ID and version.
+
+    The template must contain {input}, which is replaced by each test case's
+    text. Prompts are never edited: saving a changed template under the same
+    name creates the next version (v1, v2...). Saving an identical template
+    returns the existing prompt (already_existed = true).
+    """
+    log.info("save_prompt_version called with name=%s", name)
+    with open_db() as conn:
+        return save_prompt_version_in_db(conn, name, template)
+
+
+@mcp.tool()
+def run_eval(
+    prompt_id: int,
+    testset_id: int,
+    model: str = "claude-haiku-5-5",
+    effort: str = "low",
+    max_tokens: int = 1024,
+) -> dict:
+    """Run a prompt over every case of a test set, score each answer with exact match,
+    and return the run ID and accuracy.
+
+    Get prompt_id from save_prompt_version and testset_id from import_testset.
+    Every setting is saved with the run so it can be reproduced. This calls the
+    model once per case, one at a time, so it takes a few seconds per case
+    (about 3 minutes for 60 cases).
+    """
+    log.info("run_eval called with prompt_id=%s testset_id=%s model=%s", prompt_id, testset_id, model)
+    with open_db() as conn:
+        # call_model is passed by name so tests can swap it for a fake.
+        return run_eval_in_db(conn, prompt_id, testset_id, model, effort, max_tokens, call=call_model)
+
+
+@mcp.tool()
+def list_runs(limit: int = 20) -> list[dict]:
+    """List the most recent evaluation runs, newest first.
+
+    Each run shows its run ID, prompt version, test set version, model, effort,
+    status (running / done / failed), accuracy (correct / all cases) and start
+    and finish times (UTC). Use this when the user asks which runs exist, what
+    a run scored, or which run IDs to compare.
+    """
+    with open_db() as conn:
+        return list_runs_from_db(conn, limit)
 
 
 if __name__ == "__main__":

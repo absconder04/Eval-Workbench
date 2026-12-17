@@ -1,7 +1,7 @@
 # CLAUDE.md: LLM Eval Workbench (project context)
 
 > Context file for Claude Code. It describes the project, what is done, what is left,
-> and how the repo is set up. **Last updated: 2026-12-08.**
+> and how the repo is set up. **Last updated: 2026-12-16.**
 > Update the "Current state" sections whenever a PR is merged or a step is finished.
 
 ---
@@ -112,11 +112,11 @@ Always run things through uv: `uv run pytest`, `uv run python ...`, `uv add <lib
 
 GitHub has **no CI**, so the reviewer must run `uv run pytest` on their own laptop before approving.
 
-### Current state (2026-12-08)
+### Current state (2026-12-16)
 
-All of Phase 0's code and Phase 1 steps 1–4 are on `main` (PRs #1–#9 merged). The old task branches (`phase0-*`, `phase1-*`, `add-claude-md`) were deleted. `uv run pytest` on `main` gives **18 passed**.
+All of Phase 0's code and Phase 1 steps 1–7 are on `main` (PRs #1–#10 merged). The old task branches (`phase0-*`, `phase1-*`, `add-claude-md`) were deleted. `uv run pytest` on `main` gives **36 passed**.
 
-Phase 1 steps 5–7 (`models.py`, `scorers.py`, `runs.py` + tests, D23) are on **`huzaifa-changes`**, pushed, **no PR yet**. `uv run pytest` there gives **36 passed**.
+Phase 1 step 8 (`list_runs`) and the MCP tool wrappers for `import_testset`, `save_prompt_version` and `run_eval` are on **`huzaifa-changes`**, pushed, **no PR yet**. `uv run pytest` there gives **44 passed**.
 
 | PR | Contains | Status |
 |---|---|---|
@@ -127,16 +127,17 @@ Phase 1 steps 5–7 (`models.py`, `scorers.py`, `runs.py` + tests, D23) are on *
 | #5–#7 | hashing, import, prompts | ⚠️ merged into their intermediate branches, **not** `main` (see section 12) |
 | #8 | `hashing.py`, `testsets.py`, `prompts.py` + their 3 test files (the code from #5–#7) | ✅ merged |
 | #9 | `CLAUDE.md` (personal branches, PRs #1–#8 merged) from `abdullah-changes` | ✅ merged |
+| #10 | `models.py`, `scorers.py`, `runs.py` + tests (Phase 1 steps 5–7, D23) from `huzaifa-changes` | ✅ merged |
 
 ---
 
 ## 6. File structure
 
-### What exists now (on `main`, plus `[B]` = on `huzaifa-changes`)
+### What exists now (on `main`, plus `[B]` = only on `huzaifa-changes`)
 
 ```
 D:\eval-workbench\
-├── .env.example          committed: template, CLAUDE_CODE_OAUTH_TOKEN= (empty) [B]
+├── .env.example          committed: template, CLAUDE_CODE_OAUTH_TOKEN= (empty)
 ├── .env                  optional: only where Claude Code isn't logged in (D23); gitignored
 ├── .gitignore            GitHub's Python template + *.db
 ├── .python-version       3.11
@@ -147,29 +148,30 @@ D:\eval-workbench\
 ├── .venv\               virtual environment (gitignored, created by uv sync)
 ├── src\workbench\
 │   ├── __init__.py       package marker (created by uv)
-│   ├── server.py         hello MCP server: MCPServer("eval-workbench") + add(a, b) tool
+│   ├── server.py         MCPServer("eval-workbench"): open_db() helper + tools add, import_testset, save_prompt_version, run_eval, list_runs [B]
 │   ├── schema.sql        the 7 tables, CREATE TABLE IF NOT EXISTS, commented line by line
 │   ├── db.py             connect(db_path=None), init_db(conn)
 │   ├── hashing.py        content_id(obj): JSON with sorted keys -> SHA-256 -> first 12 chars
 │   ├── testsets.py       validate_cases(cases), import_testset(conn, path, name)
 │   ├── prompts.py        save_prompt_version(conn, name, template)
-│   ├── models.py         call_model(prompt, model, effort, max_tokens): the ONLY place that calls Claude [B]
-│   ├── scorers.py        normalise(text), exact_match(expected, output) -> (score, rationale) [B]
-│   └── runs.py           fill_template(template, text), run_eval(conn, prompt_id, testset_id, model, ...) [B]
+│   ├── models.py         call_model(prompt, model, effort, max_tokens): the ONLY place that calls Claude
+│   ├── scorers.py        normalise(text), exact_match(expected, output) -> (score, rationale)
+│   └── runs.py           fill_template, run_eval(conn, prompt_id, testset_id, model, ...), list_runs(conn, limit) [B]
 ├── tests\
 │   ├── test_smoke.py     test_package_imports(): `import workbench` must work
 │   ├── test_db.py        all 7 tables are created; init_db can run twice (2 tests)
 │   ├── test_hashing.py   same input/same ID, 1 letter changes it, key order doesn't, 12 chars (4 tests)
 │   ├── test_testsets.py  import, no duplicates, new version, missing field, repeated id (5 tests)
 │   ├── test_prompts.py   v1, no duplicates, v2, per-name versions, needs {input}, empty name (6 tests)
-│   ├── test_models.py    success, settings + stdin, model error, not-JSON, claude missing, timeout (6 tests, fake subprocess) [B]
-│   ├── test_scorers.py   match, case/space/full stop ignored, mismatch reason, extra words, no answer (5 tests) [B]
-│   └── test_runs.py      braces kept, accuracy, run settings stored, wrong-answer reason, all calls fail, crash halfway, unknown prompt (7 tests, fake model) [B]
+│   ├── test_models.py    success, settings + stdin, model error, not-JSON, claude missing, timeout (6 tests, fake subprocess)
+│   ├── test_scorers.py   match, case/space/full stop ignored, mismatch reason, extra words, no answer (5 tests)
+│   ├── test_runs.py      braces kept, accuracy, run settings stored, wrong-answer reason, all calls fail, crash halfway, unknown prompt; list_runs empty, newest first + accuracy, limit (10 tests, fake model) [B]
+│   └── test_server.py    the MCP tools: import + re-import, relative path, missing file, prompt versions, run_eval then list_runs (5 tests, temp DB + fake model) [B]
 ├── data\
 │   ├── emails_v1.json    60 labelled test emails
 │   └── workbench.db      the real database, created on first use; gitignored
 ├── docs\
-│   └── decisions.md      decision log D1–D23 (D23 on [B])
+│   └── decisions.md      decision log D1–D23
 └── scripts\              empty
 ```
 
@@ -179,8 +181,7 @@ D:\eval-workbench\
 src\workbench\
 ├── scorers.py      Phase 3: rubric and llm_judge scorers join exact_match
 ├── stats.py        Phase 5: McNemar, bootstrap CI, sample size
-└── server.py       grows into the real server: thin MCP tool wrappers around
-                    import_testset, save_prompt_version, run_eval, list_runs...
+└── server.py       more thin MCP tools: compare_runs, get_case_detail (Phase 2)...
 docs\vision.md         Phase 0 step 1 (postponed)
 ```
 `scripts\hello_api.py` is no longer needed: D23 replaced the API key step.
@@ -212,8 +213,25 @@ docs\vision.md         Phase 0 step 1 (postponed)
 ### Partner B's laptop (macOS)
 
 - Project at `~/Desktop/LLM-Eval-Workbench`. uv at `~/.local/bin/uv`; Claude Code at `/opt/homebrew/bin/claude`, logged in.
-- Claude Desktop is not configured for the MCP server yet.
-- **macOS quirk:** the Desktop folder is synced by iCloud, which can mark `.venv/lib/python3.11/site-packages/workbench.pth` as hidden. Python 3.11 then skips it and everything fails with `No module named 'workbench'`. Fix: `chflags nohidden .venv/lib/python3.11/site-packages/workbench.pth`.
+- **Claude Desktop is connected (2026-12-16):** all 5 tools show up, and import, save prompt, `run_eval` and `list_runs` worked from chat. Config file: `~/Library/Application Support/Claude/claude_desktop_config.json` (a backup of the original is next to it, `.backup-2026-12-16`). The `mcpServers` entry, added next to the app's own keys:
+  ```json
+  "mcpServers": {
+    "eval-workbench": {
+      "command": "/Users/muhammadhuzaifaarif/.local/bin/uv",
+      "args": ["--directory", "/Users/muhammadhuzaifaarif/Desktop/LLM-Eval-Workbench", "run", "src/workbench/server.py"],
+      "env": {
+        "PATH": "/opt/homebrew/bin:/Users/muhammadhuzaifaarif/.local/bin:/usr/bin:/bin",
+        "PYTHONPATH": "/Users/muhammadhuzaifaarif/Desktop/LLM-Eval-Workbench/src",
+        "WORKBENCH_DB": "/Users/muhammadhuzaifaarif/Desktop/LLM-Eval-Workbench/data/workbench.db"
+      }
+    }
+  }
+  ```
+  - `PATH`: Claude Desktop starts the server with a nearly empty PATH, so without this `run_eval` can't find `claude` in `/opt/homebrew/bin`.
+  - `PYTHONPATH`: finds our code even when iCloud hides the `.pth` file (see below).
+  - `WORKBENCH_DB`: Desktop and the terminal share the same database.
+  - Restart after editing: ⌘Q, then reopen. Server log: `~/Library/Logs/Claude/mcp-server-eval-workbench.log`.
+- **macOS quirk:** the Desktop folder is synced by iCloud, which can mark `.venv/lib/python3.11/site-packages/workbench.pth` as hidden. Python 3.11 then skips it and everything fails with `No module named 'workbench'`. Fix: `chflags nohidden .venv/lib/python3.11/site-packages/workbench.pth`. (2026-12-16: it came back within seconds, several times. A lasting fix is to move the project out of `~/Desktop`, or keep `.venv` out of iCloud.)
 
 ---
 
@@ -268,7 +286,9 @@ Key ones:
 - **Filling a template (step 6):** use `template.replace("{input}", text)`, **not** `template.format(...)`, because `.format` crashes on any other `{ }` in the prompt, such as a JSON example.
 - **Thin MCP tools.** The logic lives in plain functions that take `conn` (easy to test with `:memory:`). The tools in `server.py` only open the database and call those functions.
 
-**Design choices made while building Phase 1 steps 5–7 (also not yet in `decisions.md`):**
+**Design choices made while building Phase 1 steps 5–8 (also not yet in `decisions.md`):**
+- **MCP tools share `open_db()`**, which opens the database, runs `init_db` and always closes it. `import_testset` reads a relative path from the project folder (Claude Desktop starts the server in another folder) and gives a clear error for a missing file. `run_eval` is still synchronous: a 60-case run takes about 3 minutes and Claude Desktop may time out before it finishes (async runs come in Phase 3).
+- **`list_runs` computes accuracy from saved scores** (sum of `exact_match` scores / cases in the test set), not from a stored number, so a running or crashed run shows its progress so far. The MCP tool runs `init_db` first, so it works on a brand-new database.
 - **`call_model` never raises.** Failures (not logged in, usage limit, timeout after 120 s, `claude` missing) come back in `error` with `text = None`, so one bad case doesn't stop a run. The prompt goes in through stdin, so text starting with `-` can't be read as an option. `latency_ms` is the model's own time (`duration_api_ms`), not CLI start-up.
 - **Scorers return `(score, rationale)`**, matching the Phase 3 interface. `exact_match` normalises (lowercase, trim, drop one trailing full stop) and gives a reason like `expected 'bug', got 'billing'`. Extra words ("The label is bug") count as wrong.
 - **`run_eval` saves as it goes.** The run row and all settings are inserted (status `running`) before the first call; each case's result and score are saved together right after its call. A crash or Ctrl+C marks the run `failed` and keeps finished cases. If every call errors, the run is `failed`; otherwise `done`. Accuracy = correct / all cases (errors count as wrong). Times use SQLite `datetime('now')` (UTC).
@@ -286,31 +306,30 @@ Key ones:
 | 2. Install tools (Git, uv, VS Code, Claude Desktop) | ✅ |
 | 3. Repo, skeleton, branch protection, smoke test | ✅ on `main` |
 | 4. API key, spend limit, `scripts/hello_api.py` | ➖ **Replaced by D23** (Claude Code subscription, no API key or spend limit needed) |
-| 5–6. Hello MCP server working in Claude Desktop | ✅ for Partner A (on `main`); ⏳ Partner B still has to configure their Desktop |
+| 5–6. Hello MCP server working in Claude Desktop | ✅ for Partner A (on `main`); ✅ Partner B (2026-12-16, with the full Phase 1 tools) |
 | 7. Sample data `emails_v1.json` | ✅ on `main` (Partner B approved PR #2) |
 | Project board with Phase 1 tasks | ❌ not done |
 | Partner B: clone, `uv sync`, `uv run pytest` | ✅ (2026-12-08, macOS) |
 
 **Roadmap "done when" items still open:**
-- Partner B calls the hello tool.
 - Partner A checks `claude -p` works on Windows with their login (replaces the API hello script).
 
 ### Phase 1: Foundation (IN PROGRESS)
 
 **Goal:** store test sets and prompts with permanent IDs, run a prompt over every case, and score it with exact match.
 
-**Where we are:** steps 1–4 are on `main`. Steps 5–7 are done on `huzaifa-changes` (36 tests pass), waiting for a PR. The first real run worked end to end from the terminal (see "Runs so far" below). **Next:** step 8 (`list_runs`), and the MCP tool wrappers in `server.py` for `import_testset`, `save_prompt_version` and `run_eval`. Agree who edits `server.py` first, to avoid conflicts.
+**Where we are:** steps 1–7 are on `main`. Step 8 (`list_runs`) and all MCP tool wrappers are done on `huzaifa-changes` (44 tests pass), waiting for a PR; merge it before the other partner edits `server.py`, to avoid conflicts. The first real run worked end to end from the terminal (see "Runs so far" below). Partner B's Claude Desktop is connected and the full flow worked by chat (import → save prompt → run → list runs; run 2 below). **Next:** PR + review, Partner A connects their Desktop to the new tools, then the Phase 1 "done when" check on both laptops.
 
 | # | Step | Owner | Status |
 |---|---|---|---|
 | 1 | `schema.sql` (7 tables) + `db.py` (`connect`, `init_db`) + `tests/test_db.py` (2 tests) | A | ✅ on `main` |
 | 2 | `hashing.py`: `content_id(obj)` = JSON with sorted keys → SHA-256 → first 12 chars, plus `tests/test_hashing.py` (4 tests) | A | ✅ on `main` |
-| 3 | `src/workbench/testsets.py`: `import_testset(conn, path, name)` validates the cases (non-empty id/input/expected/category, no repeated ids; `ValueError` otherwise), reuses an existing test set with the same content hash, and otherwise inserts version N+1 for that name plus all its cases in one transaction. 5 tests in `tests/test_testsets.py`. | A | ✅ function on `main`; ⏳ MCP tool wrapper in `server.py` |
-| 4 | `src/workbench/prompts.py`: `save_prompt_version(conn, name, template)` rejects an empty name or template, or a template without `{input}` (`ValueError`). Its hash is `content_id(template)`. The same template returns the existing prompt; a changed one gets version N+1 for that name. 6 tests in `tests/test_prompts.py`. | A | ✅ function on `main`; ⏳ MCP tool wrapper in `server.py` |
-| 5 | `models.py`: `call_model(prompt, model, effort, max_tokens)` → text, latency_ms, input_tokens, output_tokens, error, via `claude -p` (D23). 6 tests in `tests/test_models.py`. | B | ✅ on `huzaifa-changes` |
-| 6 | `runs.py`: `run_eval(conn, prompt_id, testset_id, model, effort, max_tokens)` (simple loop, one case at a time). 7 tests in `tests/test_runs.py`. | B | ✅ function on `huzaifa-changes`; ⏳ MCP tool wrapper in `server.py` |
-| 7 | `scorers.py`: exact-match scorer (lowercase, trim, strip trailing full stop) → `scores` with method `exact_match`. 5 tests in `tests/test_scorers.py`. | B | ✅ on `huzaifa-changes` |
-| 8 | Tool `list_runs`: run ID, prompt version, test set, model, accuracy, date | A | todo |
+| 3 | `src/workbench/testsets.py`: `import_testset(conn, path, name)` validates the cases (non-empty id/input/expected/category, no repeated ids; `ValueError` otherwise), reuses an existing test set with the same content hash, and otherwise inserts version N+1 for that name plus all its cases in one transaction. 5 tests in `tests/test_testsets.py`. | A | ✅ function on `main`; ✅ MCP tool on `huzaifa-changes` |
+| 4 | `src/workbench/prompts.py`: `save_prompt_version(conn, name, template)` rejects an empty name or template, or a template without `{input}` (`ValueError`). Its hash is `content_id(template)`. The same template returns the existing prompt; a changed one gets version N+1 for that name. 6 tests in `tests/test_prompts.py`. | A | ✅ function on `main`; ✅ MCP tool on `huzaifa-changes` |
+| 5 | `models.py`: `call_model(prompt, model, effort, max_tokens)` → text, latency_ms, input_tokens, output_tokens, error, via `claude -p` (D23). 6 tests in `tests/test_models.py`. | B | ✅ on `main` |
+| 6 | `runs.py`: `run_eval(conn, prompt_id, testset_id, model, effort, max_tokens)` (simple loop, one case at a time). 7 tests in `tests/test_runs.py`. | B | ✅ function on `main`; ✅ MCP tool on `huzaifa-changes` |
+| 7 | `scorers.py`: exact-match scorer (lowercase, trim, strip trailing full stop) → `scores` with method `exact_match`. 5 tests in `tests/test_scorers.py`. | B | ✅ on `main` |
+| 8 | `list_runs(conn, limit=20)` in `runs.py` (newest first; prompt/test set as "name vN", model, effort, status, correct/num_cases, accuracy, start/finish times) + `list_runs` MCP tool in `server.py`. 3 tests in `tests/test_runs.py`. | B | ✅ on `huzaifa-changes` |
 | 9 | `FakeModel` + tests (hashing, import, scoring, full run) so tests cost nothing | B | mostly done: fakes are injected in `test_models.py` and `test_runs.py` |
 
 **Runs so far** (in Partner B's local `data/workbench.db`; each laptop has its own database):
@@ -318,6 +337,7 @@ Key ones:
 | Run | Prompt | Test set | Model | Effort | Result |
 |---|---|---|---|---|---|
 | 1 (2026-12-08) | `classifier` v1 (hash `33231782048a`) | `support-emails` v1 (60 emails) | `claude-haiku-5-5` | low, max_tokens 50 | **60/60 (100%)**, every category 100%, ~1.1–1.3 s per email, ~3 min total |
+| 2 (2026-12-16) | `classifier-short` v1 (hash `f4c7b09f0a1c`), started **from Claude Desktop** | `support-emails` v1 | `claude-haiku-5-5` | low, max_tokens 1024 | **60/60 (100%)**, 0 errors, 2 min 20 s, no Desktop timeout |
 
 ⚠️ 100% means `emails_v1` is too easy for Haiku: a worse prompt or model would have no room to show up as a lower score. The seeded 200-email benchmark (Phase 6), or harder cases in `emails_v2`, will be needed.
 

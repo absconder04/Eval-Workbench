@@ -85,3 +85,46 @@ def finish_run(conn, run_id, status):
             "UPDATE runs SET status = ?, finished_at = datetime('now') WHERE id = ?",
             (status, run_id),
         )
+
+
+def list_runs(conn, limit=20):
+    """Return the newest runs first, one dict per run, ready to show in a table.
+
+    Accuracy is computed from the saved exact_match scores: correct / all cases
+    in the test set (cases with errors, or not reached yet, count as wrong).
+    """
+    rows = conn.execute(
+        """
+        SELECT runs.id, runs.model, runs.effort, runs.max_tokens, runs.status,
+               runs.started_at, runs.finished_at,
+               prompts.name AS prompt_name, prompts.version AS prompt_version,
+               testsets.name AS testset_name, testsets.version AS testset_version,
+               (SELECT COUNT(*) FROM test_cases WHERE testset_id = runs.testset_id) AS num_cases,
+               (SELECT COALESCE(SUM(score), 0) FROM scores
+                 WHERE run_id = runs.id AND method = 'exact_match') AS correct
+        FROM runs
+        JOIN prompts ON prompts.id = runs.prompt_id
+        JOIN testsets ON testsets.id = runs.testset_id
+        ORDER BY runs.id DESC
+        LIMIT ?
+        """,
+        (limit,),
+    ).fetchall()
+
+    return [
+        {
+            "run_id": row["id"],
+            "prompt": f"{row['prompt_name']} v{row['prompt_version']}",
+            "testset": f"{row['testset_name']} v{row['testset_version']}",
+            "model": row["model"],
+            "effort": row["effort"],
+            "max_tokens": row["max_tokens"],
+            "status": row["status"],
+            "correct": int(row["correct"]),
+            "num_cases": row["num_cases"],
+            "accuracy": row["correct"] / row["num_cases"] if row["num_cases"] else None,
+            "started_at": row["started_at"],
+            "finished_at": row["finished_at"],
+        }
+        for row in rows
+    ]
