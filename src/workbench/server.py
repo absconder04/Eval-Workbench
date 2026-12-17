@@ -92,7 +92,9 @@ def run_eval(
     Get prompt_id from save_prompt_version and testset_id from import_testset.
     Every setting is saved with the run so it can be reproduced. This calls the
     model once per case, one at a time, so it takes a few seconds per case
-    (about 3 minutes for 60 cases).
+    (about 3 minutes for 60 cases). Keep max_tokens at the default 1024 unless
+    the user asks otherwise: the model's thinking counts towards it, and values
+    below 256 are refused.
     """
     log.info("run_eval called with prompt_id=%s testset_id=%s model=%s", prompt_id, testset_id, model)
     with open_db() as conn:
@@ -120,7 +122,9 @@ def compare_runs(run_a: int, run_b: int) -> dict:
     Returns both runs' settings and accuracy, the difference (positive = B
     scored higher), accuracy per category, and every case sorted into four
     lists: regressions (A right, B wrong), improvements (A wrong, B right),
-    both_fail and both_pass. Refuses runs on different test sets. Use this when
+    both_fail and both_pass. A listed case with error_a or error_b set failed
+    because the model call failed, not because the answer was wrong: say so,
+    and report each run's error count. Refuses runs on different test sets. Use this when
     the user asks whether one prompt or model is better than another; get run
     IDs from list_runs. It does not test whether the difference is
     statistically significant yet, so never call B the winner from this alone.

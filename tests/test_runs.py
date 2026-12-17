@@ -73,10 +73,10 @@ def test_run_scores_every_case_and_reports_accuracy(setup):
 def test_run_row_stores_all_settings(setup):
     conn, prompt_id, testset_id = setup
     summary = run_eval(conn, prompt_id, testset_id, "claude-sonnet-5-5", effort="medium",
-                       max_tokens=20, call=fake_model(ANSWERS))
+                       max_tokens=300, call=fake_model(ANSWERS))
     run = conn.execute("SELECT * FROM runs WHERE id = ?", (summary["run_id"],)).fetchone()
     assert (run["prompt_id"], run["testset_id"]) == (prompt_id, testset_id)
-    assert (run["model"], run["effort"], run["max_tokens"]) == ("claude-sonnet-5-5", "medium", 20)
+    assert (run["model"], run["effort"], run["max_tokens"]) == ("claude-sonnet-5-5", "medium", 300)
     assert run["status"] == "done"
     assert run["started_at"] and run["finished_at"]
 
@@ -197,3 +197,10 @@ def test_case_detail_unknown_run_or_case(setup):
         get_case_detail(conn, 99, "e001")
     with pytest.raises(ValueError, match="no case with id 'e999'"):
         get_case_detail(conn, run_id, "e999")
+
+
+def test_small_max_tokens_is_refused_before_any_run(setup):
+    conn, prompt_id, testset_id = setup
+    with pytest.raises(ValueError, match="at least 256"):
+        run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", max_tokens=50, call=fake_model(ANSWERS))
+    assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 0

@@ -42,8 +42,8 @@ def compare_runs(conn, run_a, run_b):
     cases = conn.execute(
         """
         SELECT c.case_key, c.category, c.expected,
-               ra.output AS output_a, sa.score AS score_a,
-               rb.output AS output_b, sb.score AS score_b
+               ra.output AS output_a, ra.error AS error_a, sa.score AS score_a,
+               rb.output AS output_b, rb.error AS error_b, sb.score AS score_b
         FROM test_cases c
         LEFT JOIN results ra ON ra.case_id = c.id AND ra.run_id = :a
         LEFT JOIN scores  sa ON sa.case_id = c.id AND sa.run_id = :a AND sa.method = 'exact_match'
@@ -57,7 +57,10 @@ def compare_runs(conn, run_a, run_b):
 
     both_pass, both_fail, regressions, improvements = [], [], [], []
     categories = {}  # category -> [num_cases, correct_a, correct_b]
+    errors_a = errors_b = 0
     for case in cases:
+        errors_a += case["error_a"] is not None
+        errors_b += case["error_b"] is not None
         pass_a = case["score_a"] == 1.0
         pass_b = case["score_b"] == 1.0
         detail = {
@@ -66,6 +69,9 @@ def compare_runs(conn, run_a, run_b):
             "expected": case["expected"],
             "output_a": case["output_a"],
             "output_b": case["output_b"],
+            # A failed call is not a wrong answer: show why there was no output.
+            "error_a": case["error_a"],
+            "error_b": case["error_b"],
         }
         if pass_a and pass_b:
             both_pass.append(case["case_key"])  # nothing to look at, so just the id
@@ -85,7 +91,7 @@ def compare_runs(conn, run_a, run_b):
     correct_a = sum(c[1] for c in categories.values())
     correct_b = sum(c[2] for c in categories.values())
 
-    def summary(run, correct):
+    def summary(run, correct, errors):
         return {
             "run_id": run["id"],
             "prompt": f"{run['prompt_name']} v{run['prompt_version']}",
@@ -94,14 +100,15 @@ def compare_runs(conn, run_a, run_b):
             "max_tokens": run["max_tokens"],
             "status": run["status"],
             "correct": correct,
+            "errors": errors,  # failed calls, counted as wrong in accuracy
             "accuracy": correct / num_cases,
         }
 
     return {
         "testset": f"{a['testset_name']} v{a['testset_version']}",
         "num_cases": num_cases,
-        "run_a": summary(a, correct_a),
-        "run_b": summary(b, correct_b),
+        "run_a": summary(a, correct_a, errors_a),
+        "run_b": summary(b, correct_b, errors_b),
         "difference": (correct_b - correct_a) / num_cases,  # positive = B scored higher
         "by_category": [
             {

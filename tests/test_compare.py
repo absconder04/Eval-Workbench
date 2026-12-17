@@ -112,3 +112,22 @@ def test_unfinished_run_counts_missing_cases_as_wrong(setup):
     assert result["run_b"]["correct"] == 2  # e001 and e002 finished, e003/e004 never ran
     assert [r["case_id"] for r in result["regressions"]] == ["e004"]
     assert result["regressions"][0]["output_b"] is None
+
+
+def test_failed_calls_are_shown_as_errors(setup):
+    conn, v1, v2, testset_id, _ = setup
+    a = run_eval(conn, v1, testset_id, "claude-haiku-5-5", call=fake_model(ANSWERS_A))["run_id"]
+
+    def fails_on_crash_email(prompt, *args):
+        if "App crashes" in prompt:
+            return {"text": None, "latency_ms": 10, "input_tokens": 50, "output_tokens": 0,
+                    "error": "exceeded the output token maximum"}
+        return fake_model(ANSWERS_A)(prompt, *args)
+
+    b = run_eval(conn, v2, testset_id, "claude-haiku-5-5", call=fails_on_crash_email)["run_id"]
+    result = compare_runs(conn, a, b)
+    assert (result["run_a"]["errors"], result["run_b"]["errors"]) == (0, 1)
+    [regression] = result["regressions"]
+    assert (regression["case_id"], regression["output_b"]) == ("e002", None)
+    assert regression["error_b"] == "exceeded the output token maximum"
+    assert regression["error_a"] is None

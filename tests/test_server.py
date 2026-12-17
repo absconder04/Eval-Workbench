@@ -54,12 +54,12 @@ def test_run_eval_tool_then_list_runs(workbench, monkeypatch):
     testset_id = server.import_testset(str(workbench), "emails")["testset_id"]
     prompt_id = server.save_prompt_version("classifier", "Label this email: {input}")["prompt_id"]
 
-    summary = server.run_eval(prompt_id, testset_id, effort="medium", max_tokens=20)
+    summary = server.run_eval(prompt_id, testset_id, effort="medium", max_tokens=300)
     assert (summary["status"], summary["correct"], summary["accuracy"]) == ("done", 1, 0.5)
 
     [run] = server.list_runs()
     assert run["run_id"] == summary["run_id"]
-    assert (run["model"], run["effort"], run["max_tokens"]) == ("claude-haiku-5-5", "medium", 20)
+    assert (run["model"], run["effort"], run["max_tokens"]) == ("claude-haiku-5-5", "medium", 300)
     assert run["accuracy"] == 0.5
 
 

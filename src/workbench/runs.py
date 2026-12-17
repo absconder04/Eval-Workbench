@@ -6,6 +6,11 @@ from workbench.models import call_model
 from workbench.prompts import PLACEHOLDER
 from workbench.scorers import exact_match
 
+# The model's hidden thinking counts towards max_tokens, not just the label.
+# Hard cases can think for ~200 tokens, so a small limit makes exactly those
+# calls fail (and the CLI retries each one 4 times first).
+MIN_MAX_TOKENS = 256
+
 
 def fill_template(template, text):
     """Put the case's text where {input} is.
@@ -22,7 +27,12 @@ def run_eval(conn, prompt_id, testset_id, model, effort="low", max_tokens=1024, 
     Each case's result and score are saved as soon as they arrive, so a crash
     halfway keeps the work done so far. `call` is swapped for a fake in tests.
     """
-    # Check first, save later: a run must point at a real prompt and test set.
+    # Check first, save later: sensible settings, a real prompt and a real test set.
+    if max_tokens < MIN_MAX_TOKENS:
+        raise ValueError(
+            f"max_tokens must be at least {MIN_MAX_TOKENS} (got {max_tokens}): the model's "
+            "thinking counts towards it, so a small limit makes the hardest cases fail."
+        )
     prompt = conn.execute("SELECT template FROM prompts WHERE id = ?", (prompt_id,)).fetchone()
     if prompt is None:
         raise ValueError(f"There is no prompt with id {prompt_id}.")
