@@ -1,7 +1,7 @@
 # CLAUDE.md: LLM Eval Workbench (project context)
 
 > Context file for Claude Code. It describes the project, what is done, what is left,
-> and how the repo is set up. **Last updated: 2026-12-17** (Phase 2 finished on `abdullah-changes`: emails_v2, resources, D24–D27, runs 4–5).
+> and how the repo is set up. **Last updated: 2026-12-17** (Phase 2 merged in PR #14; Phase 3 step 1, the scorer interface, on `abdullah-changes`).
 > Update the "Current state" sections whenever a PR is merged or a step is finished.
 
 ---
@@ -114,9 +114,9 @@ GitHub has **no CI**, so the reviewer must run `uv run pytest` on their own lapt
 
 ### Current state (2026-12-17)
 
-All of Phase 0's code, **all of Phase 1** (steps 1–8 + MCP tools) and Phase 2's `compare_runs` and `get_case_detail` (+ MCP tools, `max_tokens` minimum) are on `main` (PRs #1–#12 merged). The old task branches (`phase0-*`, `phase1-*`, `add-claude-md`) were deleted. `uv run pytest` on `main` gives **57 passed** (checked on Partner A's Windows laptop, 2026-12-17). PR #13 (CLAUDE.md only) is merged too.
+All of Phase 0's code, **all of Phase 1** and **all of Phase 2** are on `main` (PRs #1–#14 merged; PR #14 on 2026-12-17). The old task branches (`phase0-*`, `phase1-*`, `add-claude-md`) were deleted. `uv run pytest` on `main` gives **88 passed**.
 
-The rest of Phase 2 (`emails_v2`, `test_data.py`, the blind-label script, the MCP resources, D24–D27) is on **`abdullah-changes`**, waiting for the Phase 2 PR. `uv run pytest` there gives **88 passed**. Partner A did the rest of Phase 2 alone (2026-12-17); Partner B only needs to review and approve the PR.
+**Phase 3 has started on `abdullah-changes`** (Partner A): step 1, the common scorer interface + `score_outputs` (D28). `uv run pytest` there gives **96 passed**. No PR open yet.
 
 | PR | Contains | Status |
 |---|---|---|
@@ -131,12 +131,13 @@ The rest of Phase 2 (`emails_v2`, `test_data.py`, the blind-label script, the MC
 | #11 | `list_runs` (step 8) + MCP tools `import_testset`, `save_prompt_version`, `run_eval`, `list_runs`, `tests/test_server.py` | ✅ merged |
 | #12 | Phase 2: `compare.py` (`compare_runs`), `get_case_detail`, their MCP tools, errors shown in comparisons, `max_tokens` ≥ 256 | ✅ merged (2026-12-17) |
 | #13 | `CLAUDE.md`: Partner A's Windows + Claude Desktop checks, runs 1–3 | ✅ merged (2026-12-17) |
+| #14 | Phase 2: `emails_v2` + `test_data.py`, blind-label script, MCP resources (`reports.py`), D24–D27 | ✅ merged (2026-12-17) |
 
 ---
 
 ## 6. File structure
 
-### What exists now (on `main`, plus `[A]` = on `abdullah-changes`, waiting for the Phase 2 PR)
+### What exists now (on `main`, plus `[A]` = on `abdullah-changes`, not in a PR yet)
 
 ```
 D:\eval-workbench\
@@ -151,17 +152,18 @@ D:\eval-workbench\
 ├── .venv\               virtual environment (gitignored, created by uv sync)
 ├── src\workbench\
 │   ├── __init__.py       package marker (created by uv)
-│   ├── server.py         MCPServer("eval-workbench"): open_db() helper + tools add, import_testset, save_prompt_version, run_eval, list_runs, compare_runs, get_case_detail; resources testset://{id} and run-report://{id} [A]
+│   ├── server.py         MCPServer("eval-workbench"): open_db() helper + tools add, import_testset, save_prompt_version, run_eval, list_runs, compare_runs, get_case_detail, score_outputs [A]; resources testset://{id} and run-report://{id}
 │   ├── schema.sql        the 7 tables, CREATE TABLE IF NOT EXISTS, commented line by line
 │   ├── db.py             connect(db_path=None), init_db(conn)
 │   ├── hashing.py        content_id(obj): JSON with sorted keys -> SHA-256 -> first 12 chars
 │   ├── testsets.py       validate_cases(cases), import_testset(conn, path, name)
 │   ├── prompts.py        save_prompt_version(conn, name, template)
 │   ├── models.py         call_model(prompt, model, effort, max_tokens): the ONLY place that calls Claude
-│   ├── scorers.py        normalise(text), exact_match(expected, output) -> (score, rationale)
+│   ├── scorers.py        normalise(text), exact_match(case, output) -> (score, rationale), SCORERS by name, get_scorer(method) (D28) [A]
+│   ├── scoring.py        score_outputs(conn, run_id, method): score a run's saved answers again, skipping ones already scored [A]
 │   ├── compare.py        describe_run, compare_runs(conn, run_a, run_b) (Phase 2)
-│   ├── reports.py        testset_report(conn, id), run_report(conn, id): Markdown pages behind the MCP resources [A]
-│   ├── blind_labels.py   make_blind_rows, write_blind_csv, read_labels_csv, compare_labels (D24/D25) [A]
+│   ├── reports.py        testset_report(conn, id), run_report(conn, id): Markdown pages behind the MCP resources
+│   ├── blind_labels.py   make_blind_rows, write_blind_csv, read_labels_csv, compare_labels (D24/D25)
 │   └── runs.py           fill_template, run_eval(conn, prompt_id, testset_id, model, ...), list_runs(conn, limit), get_case_detail(conn, run_id, case_id)
 ├── tests\
 │   ├── test_smoke.py     test_package_imports(): `import workbench` must work
@@ -170,22 +172,23 @@ D:\eval-workbench\
 │   ├── test_testsets.py  import, no duplicates, new version, missing field, repeated id (5 tests)
 │   ├── test_prompts.py   v1, no duplicates, v2, per-name versions, needs {input}, empty name (6 tests)
 │   ├── test_models.py    success, settings + stdin, model error, not-JSON, claude missing, timeout (6 tests, fake subprocess)
-│   ├── test_scorers.py   match, case/space/full stop ignored, mismatch reason, extra words, no answer (5 tests)
+│   ├── test_scorers.py   match, case/space/full stop ignored, mismatch reason, extra words, no answer, lookup by name, unknown name, every scorer follows the interface (8 tests) [A]
+│   ├── test_scoring.py   skips scored cases, another method keeps its own scores, crash = not_reached, unknown method/run (4 tests) [A]
 │   ├── test_runs.py      braces kept, accuracy, run settings stored, wrong-answer reason, all calls fail, crash halfway, unknown prompt; list_runs empty, newest first + accuracy, limit; get_case_detail wrong answer, error, not reached, unknown run/case; small max_tokens refused (15 tests, fake model)
-│   ├── test_server.py    the MCP tools: import + re-import, relative path, missing file, prompt versions, run_eval then list_runs, compare_runs, get_case_detail (7 tests, temp DB + fake model)
+│   ├── test_server.py    the MCP tools: import + re-import, relative path, missing file, prompt versions, run_eval then list_runs, compare_runs, get_case_detail, score_outputs (8 tests, temp DB + fake model)
 │   ├── test_compare.py   4 lists, overall + per-category accuracy, different test sets refused, unknown run, unfinished run, failed calls shown as errors (6 tests, fake model)
-│   ├── test_data.py      the REAL data files: both valid, known labels only, v1 and v2 hashes locked, v2 starts with v1, new ids after e060, 40 per label, v2 imports as version 2 (10 tests) [A]
-│   ├── test_blind_labels.py  labels/categories hidden, repeatable shuffle, BOM + Arabic + line breaks, ';' files, quotes in emails, non-UTF-8 error, label spelling, agreement + problems (14 tests) [A]
-│   └── test_reports.py   test set report, run report (failed call, all correct), unknown ids, both resources read through the server, non-number id (7 tests) [A]
+│   ├── test_data.py      the REAL data files: both valid, known labels only, v1 and v2 hashes locked, v2 starts with v1, new ids after e060, 40 per label, v2 imports as version 2 (10 tests)
+│   ├── test_blind_labels.py  labels/categories hidden, repeatable shuffle, BOM + Arabic + line breaks, ';' files, quotes in emails, non-UTF-8 error, label spelling, agreement + problems (14 tests)
+│   └── test_reports.py   test set report, run report (failed call, all correct), unknown ids, both resources read through the server, non-number id (7 tests)
 ├── data\
 │   ├── emails_v1.json    60 labelled test emails (locked: hash e5eba623ed2c)
-│   ├── emails_v2.json    v1 + 60 harder emails e061-e120 = 120 (locked: hash e8b417e993c7, D24/D25) [A]
-│   ├── emails_v2_blind.csv  the 60 new emails without labels, shuffled, for blind labelling in Phase 4 [A]
+│   ├── emails_v2.json    v1 + 60 harder emails e061-e120 = 120 (locked: hash e8b417e993c7, D24/D25)
+│   ├── emails_v2_blind.csv  the 60 new emails without labels, shuffled, for blind labelling in Phase 4
 │   └── workbench.db      the real database, created on first use; gitignored
 ├── docs\
-│   └── decisions.md      decision log D1–D27 (D24–D27 [A])
+│   └── decisions.md      decision log D1–D28 (D28 [A])
 └── scripts\
-    └── blind_labels.py   `make` (writes the blind CSV) and `compare <file>` (agreement + disagreements) [A]
+    └── blind_labels.py   `make` (writes the blind CSV) and `compare <file>` (agreement + disagreements)
 ```
 
 ### What will be added (plan from the roadmap)
@@ -290,7 +293,7 @@ docs\vision.md         Phase 0 step 1 (postponed)
 
 ## 9. Decisions
 
-The full log is in `docs/decisions.md` (D1–D27). Add new ones at the bottom as D28, D29, and so on, and never edit old entries.
+The full log is in `docs/decisions.md` (D1–D28). Add new ones at the bottom as D29, D30, and so on, and never edit old entries.
 
 Key ones:
 - `main` is protected and all work goes through PRs.
@@ -303,6 +306,7 @@ Key ones:
 - No `print()` in the server.
 - The Claude Desktop config uses absolute paths.
 - See section 8 for the test-data rules.
+- **D28: one scorer interface.** Every scorer is `scorer(case, output) -> (score 0–1, rationale)`, registered by name in `SCORERS`; `score_outputs(run_id, method)` scores saved answers and skips ones already scored.
 - **D24/D25: test set v2** = v1 + 60 harder emails, locked by hash in `tests/test_data.py`. Partner A's full review replaced the blind check; blind human labelling moves to Phase 4. A model is never the second labeller.
 
 **Design choices made while building Phase 1 steps 2–4** (written up as **D26** in `decisions.md`, 2026-12-17):
@@ -414,7 +418,7 @@ Key ones:
 - Calling Claude anywhere other than `models.py`.
 - Making real model calls in tests.
 
-### Phase 2: Compare runs and connect to Claude (DONE on `abdullah-changes`, 2026-12-17; waiting for the Phase 2 PR)
+### Phase 2: Compare runs and connect to Claude (DONE, on `main` since PR #14, 2026-12-17)
 
 **Goal:** is prompt v2 better than v1, overall, per category and case by case?
 
@@ -424,20 +428,40 @@ Key ones:
 | `get_case_detail(run_id, case_id)`: case id like "e011"; returns the exact prompt sent | B | ✅ on `main` (PR #12) |
 | Full server in Desktop with `WORKBENCH_DB` in the config | A, B | ✅ both laptops (Partner A: 2026-12-17, also `PATH`) |
 | End-to-end chat test (import → save → run → list → compare) | A, B | ✅ both laptops |
-| Good tool descriptions | A | ✅ reviewed all 7; `run_eval` now gives durations for 60 and 120 cases; `import_testset` names v2 as the current set [A] |
-| MCP resources `testset://{id}` and `run-report://{id}` (Markdown, in `reports.py`) | A | ✅ [A], 7 tests, checked on the real database. ⏳ Not yet tried in Claude Desktop's attach menu (some apps only list fixed resources, not ones with an `{id}`) |
-| Harder test data `emails_v2.json` + `tests/test_data.py` + blind-label script (D24, D25) | A | ✅ [A]. Baseline on v2: 99.2% (run 4); trap prompt 90.0% with 11 regressions (run 5) |
-| D26, D27: Phase 1 design choices written into `decisions.md` | A | ✅ [A] |
+| Good tool descriptions | A | ✅ reviewed all 7; `run_eval` now gives durations for 60 and 120 cases; `import_testset` names v2 as the current set |
+| MCP resources `testset://{id}` and `run-report://{id}` (Markdown, in `reports.py`) | A | ✅, 7 tests, checked on the real database. ⏳ Not yet tried in Claude Desktop's attach menu (some apps only list fixed resources, not ones with an `{id}`) |
+| Harder test data `emails_v2.json` + `tests/test_data.py` + blind-label script (D24, D25) | A | ✅. Baseline on v2: 99.2% (run 4); trap prompt 90.0% with 11 regressions (run 5) |
+| D26, D27: Phase 1 design choices written into `decisions.md` | A | ✅ |
 
 **Still open for later phases:** v2 doesn't leave room to show an improvement (see the ⚠️ after Partner A's runs); the blind human labelling (D25) happens in Phase 4.
 
 **How to use the resources in Claude Desktop:** in a chat, click **+** → the eval-workbench server → pick the resource and type an id; or just ask Claude to use the tools (`list_runs`, `compare_runs`) as before. Resources are read-only, so opening one never changes anything.
 
-### Phases 3–7 (todo)
+### Phase 3: Smarter scoring and background runs (IN PROGRESS, started 2026-12-17)
+
+**Goal:** score open-ended answers (rubric and LLM judge), generate test sets, and make big runs fast, safe and cheap. Partner A is doing all of it for now.
+
+| # | Step (roadmap order) | Status |
+|---|---|---|
+| 1 | Common scorer interface `score(case, output) -> (0–1, rationale)`, scorers registered by name, `score_outputs(run_id, method)` + MCP tool (D28) | ✅ [A], 96 tests; checked on runs 4–5 of the real DB (0.992 and 0.90, nothing re-scored) |
+| 2 | Rubric scorer: valid_json, max_words, must_contain, regex; score = share of checks passed | ⏳ next |
+| 3 | LLM-judge scorer: output in `<output_to_grade>` tags treated as data, strict JSON `{"score", "reason"}`, Sonnet | todo |
+| 4 | `judge_version` = hash(judge model + judge prompt), saved on every judge score | todo |
+| 5 | 5 planted injection outputs the judge must fail, as permanent tests | todo |
+| 6 | Background runs: `run_eval` returns the run ID at once (status `queued`) + `get_run_status` | todo |
+| 7 | Parallel calls (semaphore, start at 5) + retry with exponential backoff (max 5 tries) | todo |
+| 8 | Resumable runs: restarting skips cases that already have results | todo |
+| 9 | Cache in `models.py` + `estimate_cost` and confirmation above a threshold | todo |
+| 10 | `create_testset(task, n)`: Claude drafts cases with edge cases; saved only after human review | todo |
+
+**Done when:** a 200-case run starts instantly and Claude reports progress; stopping the server mid-run and restarting finishes without repeating cases; an identical re-run uses the cache; the judge fails all 5 planted injections; Claude shows a cost estimate before a large run.
+
+**Open questions for later steps:** on the subscription (D23) there is no per-token bill, so "cost" for step 9 needs deciding (usage-limit estimate, or API-equivalent price). The second task ("polite reply") needs judge criteria with 2 pass and 2 fail examples.
+
+### Phases 4–7 (todo)
 
 | Phase | Goal | Main pieces |
 |---|---|---|
-| **3. Smarter scoring and background runs** | Score open-ended answers; make big runs fast, safe and cheap | scorer interface `score(case, output) → (0–1, rationale)` + `score_outputs(run_id, method)`; rubric scorer (valid_json, max_words, must_contain, regex); LLM judge (output wrapped in tags and treated as data, strict JSON, Sonnet); `judge_version` = hash(model + prompt); 5 planted prompt-injection tests; async `run_eval` returning a run ID immediately + `get_run_status`; semaphore (start at 5) + exponential backoff (max 5 tries); resumable runs; cache in `models.py`; `estimate_cost` + confirmation threshold; price config file; `create_testset(task, n)`; second task: "polite reply" |
 | **4. Judge calibration** | Measure how far to trust the judge | 40–50 outputs labelled independently by both partners (CSV); human agreement + Cohen's kappa first; `add_human_labels`; `calibrate_judge(judge_version, label_set)` (agreement, kappa, confusion matrix); bias probes (length, self-preference); trust gate: uncalibrated judges produce warnings and are marked "untrusted" in `compare_runs` |
 | **5. Statistical significance** | Say honestly whether a difference is real | `stats.py`: flip table, exact McNemar, paired bootstrap 95% CI (10,000 resamples, fixed seed), per-category CIs with a "too few cases" warning below ~20, sample-size advice; plain-language verdicts (never declare a winner when not significant); A/A simulation test |
 | **6. Failure clusters, polish and demo** | v1.0 | `find_failure_clusters(run_id)` (embeddings cached, k = 2..8 by silhouette, Claude names the clusters, skipped below ~10 failures); MCP prompts `/compare-versions` and `/investigate-regression`; seeded 200-email benchmark with planted weaknesses; README + 15-minute quickstart tested on a fresh user; ruff; tag v1.0; demo video |

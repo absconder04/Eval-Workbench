@@ -91,3 +91,18 @@ def test_get_case_detail_tool(workbench, monkeypatch):
     detail = server.get_case_detail(run_id, "e002")
     assert (detail["expected"], detail["output"]) == ("bug", "billing")
     assert detail["prompt_sent"] == "Label this email: The app crashes when I open Settings."
+
+
+def test_score_outputs_tool(workbench, monkeypatch):
+    def fake_model(prompt, model, effort, max_tokens):
+        return {"text": "billing", "latency_ms": 10, "input_tokens": 50, "output_tokens": 1, "error": None}
+
+    monkeypatch.setattr(server, "call_model", fake_model)
+    testset_id = server.import_testset(str(workbench), "emails")["testset_id"]
+    prompt_id = server.save_prompt_version("classifier", "Label this email: {input}")["prompt_id"]
+    run_id = server.run_eval(prompt_id, testset_id)["run_id"]
+
+    summary = server.score_outputs(run_id)  # method defaults to exact_match
+    assert (summary["method"], summary["already_scored"], summary["mean_score"]) == ("exact_match", 2, 0.5)
+    with pytest.raises(ValueError, match="Unknown scoring method"):
+        server.score_outputs(run_id, "vibes")

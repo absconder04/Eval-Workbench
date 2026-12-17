@@ -13,6 +13,7 @@ from workbench.reports import run_report, testset_report
 from workbench.runs import get_case_detail as get_case_detail_from_db
 from workbench.runs import list_runs as list_runs_from_db
 from workbench.runs import run_eval as run_eval_in_db
+from workbench.scoring import score_outputs as score_outputs_in_db
 from workbench.testsets import import_testset as import_testset_in_db
 
 # IMPORTANT: never use print() in this file. Claude Desktop talks to the
@@ -150,6 +151,21 @@ def get_case_detail(run_id: int, case_id: str) -> dict:
     log.info("get_case_detail called with run_id=%s case_id=%s", run_id, case_id)
     with open_db() as conn:
         return get_case_detail_from_db(conn, run_id, case_id)
+
+
+@mcp.tool()
+def score_outputs(run_id: int, method: str = "exact_match") -> dict:
+    """Score a run's saved answers with a scoring method, without calling the model again.
+
+    Methods: "exact_match" (the answer must equal the expected label; run_eval
+    already does this one automatically). More methods (rubric, LLM judge) come
+    later. Cases already scored with this method are skipped, so calling it
+    twice is safe. Returns how many answers were newly scored, already scored or
+    not reached yet, and the mean score (0-1) over the answers.
+    """
+    log.info("score_outputs called with run_id=%s method=%s", run_id, method)
+    with open_db() as conn:
+        return score_outputs_in_db(conn, run_id, method)
 
 
 # Resources: read-only pages Claude can open by address, e.g. "run-report://5".

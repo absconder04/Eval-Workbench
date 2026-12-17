@@ -144,6 +144,8 @@ This replaces D24's "Blind review" point. Partner A is doing the rest of Phase 2
 - v2's content hash is now pinned in `tests/test_data.py`, like v1's.
 - `scripts/blind_labels.py` and `data/emails_v2_blind.csv` stay in the repo for Phase 4.
 
+*Why:* the one person who could label blind isn't available for Phase 2. Waiting would block the baseline run on v2. A full, careful review is a weaker check than blind labelling, so we say so here and repeat the check in Phase 4.
+
 ## Design choices from Phase 1, written down (2026-12-17)
 
 These were made while building Phase 1 and recorded in CLAUDE.md. They are written here so the log is complete.
@@ -170,4 +172,12 @@ These were made while building Phase 1 and recorded in CLAUDE.md. They are writt
 
 *Why:* runs must be reproducible and survive failures, scores must be explainable, and tests must be free and fast.
 
-*Why:* the one person who could label blind isn't available for Phase 2. Waiting would block the baseline run on v2. A full, careful review is a weaker check than blind labelling, so we say so here and repeat the check in Phase 4.
+## Changes during Phase 3
+
+**D28. One interface for every scorer (Phase 3 step 1, 2026-12-17)**
+- Every scorer is a function `scorer(case, output) -> (score, rationale)`. `case` is read like a dict with `input`, `expected` and `category`; `output` is the model's text, or `None` when the call failed. `score` is 0.0–1.0; `rationale` is a short reason.
+- Scorers are registered by name in `SCORERS` (`scorers.py`). The name is what the `scores.method` column stores. `get_scorer(name)` raises `ValueError` listing the known names.
+- `score_outputs(conn, run_id, method)` (`scoring.py`, also an MCP tool) scores a run's **saved** answers without calling the model under test again. Cases that already have a score for that method are skipped, never overwritten. Cases the run never reached are reported as `not_reached`, not scored.
+- `run_eval` still scores `exact_match` itself while it runs, through the same interface.
+
+*Why:* rubric and judge scorers (steps 2–3) plug in by adding one entry to `SCORERS`. Skipping existing scores keeps old numbers stable and means a judge is never paid twice for the same answer. A new judge version (step 4) will need its own method name or a schema change, because a score's key is (run, case, method).

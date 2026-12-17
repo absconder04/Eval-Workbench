@@ -4,7 +4,7 @@ import json
 
 from workbench.models import call_model
 from workbench.prompts import PLACEHOLDER
-from workbench.scorers import exact_match
+from workbench.scorers import exact_match  # same (case, output) -> (score, rationale) format as every scorer
 
 # The model's hidden thinking counts towards max_tokens, not just the label.
 # Hard cases can think for ~200 tokens, so a small limit makes exactly those
@@ -37,7 +37,7 @@ def run_eval(conn, prompt_id, testset_id, model, effort="low", max_tokens=1024, 
     if prompt is None:
         raise ValueError(f"There is no prompt with id {prompt_id}.")
     cases = conn.execute(
-        "SELECT id, input, expected FROM test_cases WHERE testset_id = ? ORDER BY id",
+        "SELECT id, input, expected, category FROM test_cases WHERE testset_id = ? ORDER BY id",
         (testset_id,),
     ).fetchall()
     if not cases:
@@ -56,7 +56,7 @@ def run_eval(conn, prompt_id, testset_id, model, effort="low", max_tokens=1024, 
     try:
         for case in cases:
             answer = call(fill_template(prompt["template"], case["input"]), model, effort, max_tokens)
-            score, rationale = exact_match(case["expected"], answer["text"])
+            score, rationale = exact_match(case, answer["text"])
             correct += score == 1.0
             errors += answer["error"] is not None
 
