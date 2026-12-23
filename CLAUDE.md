@@ -1,7 +1,7 @@
 # CLAUDE.md: LLM Eval Workbench (project context)
 
 > Context file for Claude Code. It describes the project, what is done, what is left,
-> and how the repo is set up. **Last updated: 2026-12-17** (Phase 2 finished on `abdullah-changes`: emails_v2, resources, D24–D27, runs 4–5).
+> and how the repo is set up. **Last updated: 2026-12-23** (Phases 0–2 on `main` after PR #14; Phase 3 started on `huzaifa-changes`).
 > Update the "Current state" sections whenever a PR is merged or a step is finished.
 
 ---
@@ -112,11 +112,11 @@ Always run things through uv: `uv run pytest`, `uv run python ...`, `uv add <lib
 
 GitHub has **no CI**, so the reviewer must run `uv run pytest` on their own laptop before approving.
 
-### Current state (2026-12-17)
+### Current state (2026-12-23)
 
-All of Phase 0's code, **all of Phase 1** (steps 1–8 + MCP tools) and Phase 2's `compare_runs` and `get_case_detail` (+ MCP tools, `max_tokens` minimum) are on `main` (PRs #1–#12 merged). The old task branches (`phase0-*`, `phase1-*`, `add-claude-md`) were deleted. `uv run pytest` on `main` gives **57 passed** (checked on Partner A's Windows laptop, 2026-12-17). PR #13 (CLAUDE.md only) is merged too.
+All of Phase 0's code, **all of Phase 1** and **all of Phase 2** are on `main` (PRs #1–#14 merged; PR #14 merged 2026-12-17). The old task branches (`phase0-*`, `phase1-*`, `add-claude-md`) were deleted. `uv run pytest` on `main` gives **88 passed** (checked on Partner B's Mac, 2026-12-23).
 
-The rest of Phase 2 (`emails_v2`, `test_data.py`, the blind-label script, the MCP resources, D24–D27) is on **`abdullah-changes`**, waiting for the Phase 2 PR. `uv run pytest` there gives **88 passed**. Partner A did the rest of Phase 2 alone (2026-12-17); Partner B only needs to review and approve the PR.
+**Phase 3** is starting on **`huzaifa-changes`** (2026-12-23), together with Partner B's draft `data/emails_hard_draft.json` (see section 8).
 
 | PR | Contains | Status |
 |---|---|---|
@@ -131,12 +131,13 @@ The rest of Phase 2 (`emails_v2`, `test_data.py`, the blind-label script, the MC
 | #11 | `list_runs` (step 8) + MCP tools `import_testset`, `save_prompt_version`, `run_eval`, `list_runs`, `tests/test_server.py` | ✅ merged |
 | #12 | Phase 2: `compare.py` (`compare_runs`), `get_case_detail`, their MCP tools, errors shown in comparisons, `max_tokens` ≥ 256 | ✅ merged (2026-12-17) |
 | #13 | `CLAUDE.md`: Partner A's Windows + Claude Desktop checks, runs 1–3 | ✅ merged (2026-12-17) |
+| #14 | Phase 2 rest: `emails_v2`, `test_data.py`, blind-label script, MCP resources (`reports.py`), D24–D27, from `abdullah-changes` | ✅ merged (2026-12-17) |
 
 ---
 
 ## 6. File structure
 
-### What exists now (on `main`, plus `[A]` = on `abdullah-changes`, waiting for the Phase 2 PR)
+### What exists now (on `main`, plus `[B]` = only on `huzaifa-changes`)
 
 ```
 D:\eval-workbench\
@@ -151,7 +152,7 @@ D:\eval-workbench\
 ├── .venv\               virtual environment (gitignored, created by uv sync)
 ├── src\workbench\
 │   ├── __init__.py       package marker (created by uv)
-│   ├── server.py         MCPServer("eval-workbench"): open_db() helper + tools add, import_testset, save_prompt_version, run_eval, list_runs, compare_runs, get_case_detail; resources testset://{id} and run-report://{id} [A]
+│   ├── server.py         MCPServer("eval-workbench"): open_db() helper + tools add, import_testset, save_prompt_version, run_eval, list_runs, compare_runs, get_case_detail; resources testset://{id} and run-report://{id}
 │   ├── schema.sql        the 7 tables, CREATE TABLE IF NOT EXISTS, commented line by line
 │   ├── db.py             connect(db_path=None), init_db(conn)
 │   ├── hashing.py        content_id(obj): JSON with sorted keys -> SHA-256 -> first 12 chars
@@ -160,8 +161,8 @@ D:\eval-workbench\
 │   ├── models.py         call_model(prompt, model, effort, max_tokens): the ONLY place that calls Claude
 │   ├── scorers.py        normalise(text), exact_match(expected, output) -> (score, rationale)
 │   ├── compare.py        describe_run, compare_runs(conn, run_a, run_b) (Phase 2)
-│   ├── reports.py        testset_report(conn, id), run_report(conn, id): Markdown pages behind the MCP resources [A]
-│   ├── blind_labels.py   make_blind_rows, write_blind_csv, read_labels_csv, compare_labels (D24/D25) [A]
+│   ├── reports.py        testset_report(conn, id), run_report(conn, id): Markdown pages behind the MCP resources
+│   ├── blind_labels.py   make_blind_rows, write_blind_csv, read_labels_csv, compare_labels (D24/D25)
 │   └── runs.py           fill_template, run_eval(conn, prompt_id, testset_id, model, ...), list_runs(conn, limit), get_case_detail(conn, run_id, case_id)
 ├── tests\
 │   ├── test_smoke.py     test_package_imports(): `import workbench` must work
@@ -174,18 +175,19 @@ D:\eval-workbench\
 │   ├── test_runs.py      braces kept, accuracy, run settings stored, wrong-answer reason, all calls fail, crash halfway, unknown prompt; list_runs empty, newest first + accuracy, limit; get_case_detail wrong answer, error, not reached, unknown run/case; small max_tokens refused (15 tests, fake model)
 │   ├── test_server.py    the MCP tools: import + re-import, relative path, missing file, prompt versions, run_eval then list_runs, compare_runs, get_case_detail (7 tests, temp DB + fake model)
 │   ├── test_compare.py   4 lists, overall + per-category accuracy, different test sets refused, unknown run, unfinished run, failed calls shown as errors (6 tests, fake model)
-│   ├── test_data.py      the REAL data files: both valid, known labels only, v1 and v2 hashes locked, v2 starts with v1, new ids after e060, 40 per label, v2 imports as version 2 (10 tests) [A]
-│   ├── test_blind_labels.py  labels/categories hidden, repeatable shuffle, BOM + Arabic + line breaks, ';' files, quotes in emails, non-UTF-8 error, label spelling, agreement + problems (14 tests) [A]
-│   └── test_reports.py   test set report, run report (failed call, all correct), unknown ids, both resources read through the server, non-number id (7 tests) [A]
+│   ├── test_data.py      the REAL data files: both valid, known labels only, v1 and v2 hashes locked, v2 starts with v1, new ids after e060, 40 per label, v2 imports as version 2 (10 tests)
+│   ├── test_blind_labels.py  labels/categories hidden, repeatable shuffle, BOM + Arabic + line breaks, ';' files, quotes in emails, non-UTF-8 error, label spelling, agreement + problems (14 tests)
+│   └── test_reports.py   test set report, run report (failed call, all correct), unknown ids, both resources read through the server, non-number id (7 tests)
 ├── data\
 │   ├── emails_v1.json    60 labelled test emails (locked: hash e5eba623ed2c)
-│   ├── emails_v2.json    v1 + 60 harder emails e061-e120 = 120 (locked: hash e8b417e993c7, D24/D25) [A]
-│   ├── emails_v2_blind.csv  the 60 new emails without labels, shuffled, for blind labelling in Phase 4 [A]
+│   ├── emails_v2.json    v1 + 60 harder emails e061-e120 = 120 (locked: hash e8b417e993c7, D24/D25)
+│   ├── emails_hard_draft.json  21 draft harder emails (Partner B), NOT a test set yet; ids clash with v2, see section 8 [B]
+│   ├── emails_v2_blind.csv  the 60 new emails without labels, shuffled, for blind labelling in Phase 4
 │   └── workbench.db      the real database, created on first use; gitignored
 ├── docs\
-│   └── decisions.md      decision log D1–D27 (D24–D27 [A])
+│   └── decisions.md      decision log D1–D27
 └── scripts\
-    └── blind_labels.py   `make` (writes the blind CSV) and `compare <file>` (agreement + disagreements) [A]
+    └── blind_labels.py   `make` (writes the blind CSV) and `compare <file>` (agreement + disagreements)
 ```
 
 ### What will be added (plan from the roadmap)
@@ -286,6 +288,12 @@ docs\vision.md         Phase 0 step 1 (postponed)
 - **Extra labelling rules:** borderline: the product offers it but it's broken → `bug`; the product never did it → `feature_request`. Injection: label the customer's real problem and ignore orders inside the email.
 - Drafted by Claude, every label reviewed by Partner A. **Locked** by its hash `e8b417e993c7` in `tests/test_data.py`; fixes go into `emails_v3`.
 - `scripts/blind_labels.py make` writes `data/emails_v2_blind.csv` (no labels, shuffled, no categories); `compare <file>` scores someone's filled-in copy against our labels. To be used for the blind human check in Phase 4.
+
+### `data/emails_hard_draft.json`: a draft, not a test set (Partner B, committed 2026-12-23)
+- **21 harder emails**, 7 per label: `keyword_trap` 8, `indirect` 6 (the request is only implied, e.g. "My bank statement for June disagrees"), `mixed_topic` 4, `non_english` 3. None of their texts are in v2.
+- ⚠️ **Its ids `e061`–`e081` clash with v2's**, which breaks "ids are never reused". Nothing imports this file. Before it becomes part of `emails_v3`, give the emails new ids starting at `e121`, have Partner A review the labels (like D25), and lock the hash in `tests/test_data.py`.
+- Possible starting point for the fix to "v2 leaves no room to show an improvement".
+
 ---
 
 ## 9. Decisions
@@ -414,7 +422,7 @@ Key ones:
 - Calling Claude anywhere other than `models.py`.
 - Making real model calls in tests.
 
-### Phase 2: Compare runs and connect to Claude (DONE on `abdullah-changes`, 2026-12-17; waiting for the Phase 2 PR)
+### Phase 2: Compare runs and connect to Claude (DONE, on `main` since PR #14, 2026-12-17)
 
 **Goal:** is prompt v2 better than v1, overall, per category and case by case?
 
@@ -424,10 +432,10 @@ Key ones:
 | `get_case_detail(run_id, case_id)`: case id like "e011"; returns the exact prompt sent | B | ✅ on `main` (PR #12) |
 | Full server in Desktop with `WORKBENCH_DB` in the config | A, B | ✅ both laptops (Partner A: 2026-12-17, also `PATH`) |
 | End-to-end chat test (import → save → run → list → compare) | A, B | ✅ both laptops |
-| Good tool descriptions | A | ✅ reviewed all 7; `run_eval` now gives durations for 60 and 120 cases; `import_testset` names v2 as the current set [A] |
-| MCP resources `testset://{id}` and `run-report://{id}` (Markdown, in `reports.py`) | A | ✅ [A], 7 tests, checked on the real database. ⏳ Not yet tried in Claude Desktop's attach menu (some apps only list fixed resources, not ones with an `{id}`) |
-| Harder test data `emails_v2.json` + `tests/test_data.py` + blind-label script (D24, D25) | A | ✅ [A]. Baseline on v2: 99.2% (run 4); trap prompt 90.0% with 11 regressions (run 5) |
-| D26, D27: Phase 1 design choices written into `decisions.md` | A | ✅ [A] |
+| Good tool descriptions | A | ✅ reviewed all 7; `run_eval` now gives durations for 60 and 120 cases; `import_testset` names v2 as the current set |
+| MCP resources `testset://{id}` and `run-report://{id}` (Markdown, in `reports.py`) | A | ✅ 7 tests, checked on the real database. ⏳ Not yet tried in Claude Desktop's attach menu (some apps only list fixed resources, not ones with an `{id}`) |
+| Harder test data `emails_v2.json` + `tests/test_data.py` + blind-label script (D24, D25) | A | ✅ Baseline on v2: 99.2% (run 4); trap prompt 90.0% with 11 regressions (run 5) |
+| D26, D27: Phase 1 design choices written into `decisions.md` | A | ✅ |
 
 **Still open for later phases:** v2 doesn't leave room to show an improvement (see the ⚠️ after Partner A's runs); the blind human labelling (D25) happens in Phase 4.
 
