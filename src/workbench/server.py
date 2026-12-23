@@ -153,19 +153,27 @@ def get_case_detail(run_id: int, case_id: str) -> dict:
 
 
 @mcp.tool()
-def score_outputs(run_id: int, method: str = "exact_match") -> dict:
+def score_outputs(run_id: int, method: str = "exact_match", rubric: dict | None = None) -> dict:
     """Score the saved answers of a finished run with one scoring method.
 
     It does not call the model again: it reads the answers the run already
-    saved. Cases already scored with this method are skipped (skipped count),
-    so it is safe to call twice. Available methods for now: "exact_match"
-    (run_eval already applies it, so expect everything to be skipped). More methods (rubric,
-    llm_judge) will be added later. Refuses a run that is still running.
-    Returns how many cases were scored and skipped and the mean score (0-1).
+    saved, so it costs no usage. Methods:
+    - "exact_match": the answer equals the expected label (run_eval already
+      applies it, so expect everything to be skipped). Leave rubric empty.
+    - "rubric": rule checks given in rubric, a dict using any of:
+      {"valid_json": true, "max_words": 50, "must_contain": ["sorry"],
+      "regex": "^(billing|bug|feature_request)$"} (regex is searched anywhere
+      in the answer; use ^ and $ to match the whole answer). Score = share of
+      checks passed. Ask the user which checks they want; don't invent them.
+    Cases already scored with this method are skipped, so it is safe to call
+    twice. A run already scored with a different rubric is refused (scores are
+    never replaced). Refuses a run that is still running. Returns how many
+    cases were scored and skipped, the mean score (0-1) and the rubric's
+    version (its content hash).
     """
-    log.info("score_outputs called with run_id=%s method=%s", run_id, method)
+    log.info("score_outputs called with run_id=%s method=%s rubric=%s", run_id, method, rubric)
     with open_db() as conn:
-        return score_outputs_in_db(conn, run_id, method)
+        return score_outputs_in_db(conn, run_id, method, rubric)
 
 
 # Resources: read-only pages Claude can open by address, e.g. "run-report://5".

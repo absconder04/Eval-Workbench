@@ -106,3 +106,21 @@ def test_score_outputs_tool(workbench, monkeypatch):
     assert (result["method"], result["scored"], result["skipped"], result["mean_score"]) == ("exact_match", 0, 2, 0.5)
     with pytest.raises(ValueError, match="Unknown scoring method"):
         server.score_outputs(run_id, "nope")
+
+
+def test_score_outputs_tool_with_rubric(workbench, monkeypatch):
+    def fake_model(prompt, model, effort, max_tokens):
+        return {"text": "Billing", "latency_ms": 10, "input_tokens": 50, "output_tokens": 1, "error": None}
+
+    monkeypatch.setattr(server, "call_model", fake_model)
+    testset_id = server.import_testset(str(workbench), "emails")["testset_id"]
+    prompt_id = server.save_prompt_version("classifier", "Label this email: {input}")["prompt_id"]
+    run_id = server.run_eval(prompt_id, testset_id)["run_id"]
+
+    # "Billing" has a capital B, so a strict lowercase-only format check fails it.
+    result = server.score_outputs(run_id, "rubric", {"regex": "^[a-z_]+$", "max_words": 1})
+    assert (result["scored"], result["mean_score"]) == (2, 0.5)
+    detail = server.get_case_detail(run_id, "e001")
+    rubric_score = next(s for s in detail["scores"] if s["method"] == "rubric")
+    assert rubric_score["judge_version"] == result["version"]
+    assert "regex" in rubric_score["rationale"]
