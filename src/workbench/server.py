@@ -1,5 +1,6 @@
 """The MCP server: thin tools that open the database and call our plain functions."""
 import logging
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -12,7 +13,8 @@ from workbench.prompts import save_prompt_version as save_prompt_version_in_db
 from workbench.reports import run_report, testset_report
 from workbench.runs import get_case_detail as get_case_detail_from_db
 from workbench.runs import list_runs as list_runs_from_db
-from workbench.runs import run_eval as run_eval_in_db
+from workbench.runs import create_run, execute_run
+from workbench.runs import get_run_status as get_run_status_from_db
 from workbench.scorers import score_outputs as score_outputs_in_db
 from workbench.testsets import import_testset as import_testset_in_db
 
@@ -23,6 +25,30 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("workbench")
 
 mcp = MCPServer("eval-workbench")
+
+
+# Runs this server process is doing in the background: run ID -> thread.
+# A thread is a second line of work inside the same program, so a tool can
+# return at once while the model calls carry on.
+_background_runs = {}
+
+
+def _execute_in_background(run_id):
+    """What a background thread does: run every case of one run, then stop."""
+    conn = connect()  # each thread needs its own database connection
+    try:
+        execute_run(conn, run_id, call=call_model)
+    except Exception:
+        # execute_run has already marked the run failed; keep the details in the log.
+        log.exception("background run %s crashed", run_id)
+    finally:
+        conn.close()
+
+
+def _wait_for_background_runs(timeout=30):
+    """Wait until every background run has finished (used by the tests)."""
+    for thread in list(_background_runs.values()):
+        thread.join(timeout)
 
 
 @contextmanager
@@ -89,20 +115,51 @@ def run_eval(
     effort: str = "low",
     max_tokens: int = 1024,
 ) -> dict:
-    """Run a prompt over every case of a test set, score each answer with exact match,
-    and return the run ID and accuracy.
+    """Start an evaluation run in the background and return its run ID at once.
 
-    Get prompt_id from save_prompt_version and testset_id from import_testset.
-    Every setting is saved with the run so it can be reproduced. This calls the
-    model once per case, one at a time, about 1-3 seconds per case: tell the user
-    a 60-case test set takes about 2-3 minutes and a 120-case one about 5. Keep max_tokens at the default 1024 unless
-    the user asks otherwise: the model's thinking counts towards it, and values
-    below 256 are refused.
+    The run calls the model once per case of the test set, one at a time, and
+    scores each answer with exact match. Get prompt_id from save_prompt_version
+    and testset_id from import_testset. Every setting is saved with the run so
+    it can be reproduced. A run takes about 1-3 seconds per case (60 cases:
+    about 2-3 minutes; 120 cases: about 5). Tell the user the run ID, then
+    check progress with get_run_status; do not start the same run again while
+    it is running. Keep max_tokens at the default 1024 unless the user asks
+    otherwise: the model's thinking counts towards it, and values below 256
+    are refused.
     """
     log.info("run_eval called with prompt_id=%s testset_id=%s model=%s", prompt_id, testset_id, model)
     with open_db() as conn:
-        # call_model is passed by name so tests can swap it for a fake.
-        return run_eval_in_db(conn, prompt_id, testset_id, model, effort, max_tokens, call=call_model)
+        run_id = create_run(conn, prompt_id, testset_id, model, effort, max_tokens)
+        num_cases = get_run_status_from_db(conn, run_id)["num_cases"]
+    # daemon=True: quitting Claude Desktop is never held up by a run (the run stops with it).
+    thread = threading.Thread(target=_execute_in_background, args=(run_id,), name=f"run-{run_id}", daemon=True)
+    _background_runs[run_id] = thread
+    thread.start()
+    return {
+        "run_id": run_id,
+        "status": "running",
+        "num_cases": num_cases,
+        "message": f"Run {run_id} started in the background. Check it with get_run_status({run_id}).",
+    }
+
+
+@mcp.tool()
+def get_run_status(run_id: int) -> dict:
+    """Show how far a run has got: status (running / done / failed), cases done
+    out of all cases, correct answers, failed calls (errors), accuracy so far
+    (correct / cases done), seconds taken and an estimate of seconds left.
+
+    Use this after run_eval, or when the user asks whether a run has finished.
+    When status is done, report the final accuracy (compare_runs and list_runs
+    work too). If a run is "running" but running_here is false, this server is
+    not working on it (Claude Desktop was probably restarted), so it will not
+    finish by itself: say so.
+    """
+    with open_db() as conn:
+        status = get_run_status_from_db(conn, run_id)
+    thread = _background_runs.get(run_id)
+    status["running_here"] = thread is not None and thread.is_alive()
+    return status
 
 
 @mcp.tool()

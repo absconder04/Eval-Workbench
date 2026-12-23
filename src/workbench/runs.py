@@ -21,11 +21,11 @@ def fill_template(template, text):
     return template.replace(PLACEHOLDER, text)
 
 
-def run_eval(conn, prompt_id, testset_id, model, effort="low", max_tokens=1024, call=call_model):
-    """Run one evaluation, one case at a time. Returns a summary dict.
+def create_run(conn, prompt_id, testset_id, model, effort="low", max_tokens=1024):
+    """Check the settings and save a new run row (status 'running'). Returns its run ID.
 
-    Each case's result and score are saved as soon as they arrive, so a crash
-    halfway keeps the work done so far. `call` is swapped for a fake in tests.
+    Nothing calls the model here, so this is quick: the MCP tool returns this
+    ID at once and does the calls in the background with execute_run.
     """
     # Check first, save later: sensible settings, a real prompt and a real test set.
     if max_tokens < MIN_MAX_TOKENS:
@@ -33,29 +33,43 @@ def run_eval(conn, prompt_id, testset_id, model, effort="low", max_tokens=1024, 
             f"max_tokens must be at least {MIN_MAX_TOKENS} (got {max_tokens}): the model's "
             "thinking counts towards it, so a small limit makes the hardest cases fail."
         )
-    prompt = conn.execute("SELECT template FROM prompts WHERE id = ?", (prompt_id,)).fetchone()
-    if prompt is None:
+    if conn.execute("SELECT 1 FROM prompts WHERE id = ?", (prompt_id,)).fetchone() is None:
         raise ValueError(f"There is no prompt with id {prompt_id}.")
-    cases = conn.execute(
-        "SELECT id, input, expected FROM test_cases WHERE testset_id = ? ORDER BY id",
-        (testset_id,),
-    ).fetchall()
-    if not cases:
+    if conn.execute("SELECT 1 FROM test_cases WHERE testset_id = ? LIMIT 1", (testset_id,)).fetchone() is None:
         raise ValueError(f"There is no test set with id {testset_id}, or it has no cases.")
 
     # Record the run and all its settings before calling the model (reproducibility).
     with conn:
-        run_id = conn.execute(
+        return conn.execute(
             "INSERT INTO runs (prompt_id, testset_id, model, effort, max_tokens, status, started_at)"
             " VALUES (?, ?, ?, ?, ?, 'running', datetime('now'))",
             (prompt_id, testset_id, model, effort, max_tokens),
         ).lastrowid
 
+
+def execute_run(conn, run_id, call=call_model):
+    """Call the model on every case of a saved run, one at a time. Returns a summary dict.
+
+    Every setting is read back from the run row, so what runs is exactly what
+    was saved. Each case's result and score are saved as soon as they arrive,
+    so a crash halfway keeps the work done so far. `call` is a fake in tests.
+    """
+    run = conn.execute(
+        "SELECT runs.testset_id, runs.model, runs.effort, runs.max_tokens, prompts.template"
+        " FROM runs JOIN prompts ON prompts.id = runs.prompt_id WHERE runs.id = ?",
+        (run_id,),
+    ).fetchone()
+    cases = conn.execute(
+        "SELECT id, input, expected FROM test_cases WHERE testset_id = ? ORDER BY id",
+        (run["testset_id"],),
+    ).fetchall()
+
     correct = 0
     errors = 0
     try:
         for case in cases:
-            answer = call(fill_template(prompt["template"], case["input"]), model, effort, max_tokens)
+            answer = call(fill_template(run["template"], case["input"]),
+                          run["model"], run["effort"], run["max_tokens"])
             score, rationale = exact_match(case["expected"], answer["text"])
             correct += score == 1.0
             errors += answer["error"] is not None
@@ -89,6 +103,15 @@ def run_eval(conn, prompt_id, testset_id, model, effort="low", max_tokens=1024, 
         "errors": errors,
         "accuracy": correct / len(cases),
     }
+
+
+def run_eval(conn, prompt_id, testset_id, model, effort="low", max_tokens=1024, call=call_model):
+    """Create a run and execute it right away, waiting until it ends. Returns a summary dict.
+
+    Used from the terminal and in tests; the MCP tool runs execute_run in the background instead.
+    """
+    run_id = create_run(conn, prompt_id, testset_id, model, effort, max_tokens)
+    return execute_run(conn, run_id, call)
 
 
 def finish_run(conn, run_id, status):
@@ -140,6 +163,49 @@ def list_runs(conn, limit=20):
         }
         for row in rows
     ]
+
+
+def get_run_status(conn, run_id):
+    """How far a run has got: cases done so far, correct, errors, time taken and time left.
+
+    Works for any run, finished or not. Accuracy so far = correct / cases done.
+    """
+    row = conn.execute(
+        """
+        SELECT status, started_at, finished_at,
+               (SELECT COUNT(*) FROM test_cases WHERE testset_id = runs.testset_id) AS num_cases,
+               (SELECT COUNT(*) FROM results WHERE run_id = runs.id) AS done,
+               (SELECT COUNT(*) FROM results WHERE run_id = runs.id AND error IS NOT NULL) AS errors,
+               (SELECT COALESCE(SUM(score), 0) FROM scores
+                 WHERE run_id = runs.id AND method = 'exact_match') AS correct,
+               -- seconds from start to finish (or to now, while it runs)
+               CAST(ROUND((julianday(COALESCE(finished_at, datetime('now'))) - julianday(started_at))
+                          * 86400) AS INTEGER) AS elapsed_seconds
+        FROM runs WHERE id = ?
+        """,
+        (run_id,),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"There is no run with id {run_id}.")
+
+    done, num_cases, elapsed = row["done"], row["num_cases"], row["elapsed_seconds"]
+    seconds_left = None
+    if row["status"] == "running" and done:
+        # Guess: the cases left will take as long, on average, as the ones done so far.
+        seconds_left = round(elapsed / done * (num_cases - done))
+    return {
+        "run_id": run_id,
+        "status": row["status"],
+        "done": done,
+        "num_cases": num_cases,
+        "correct": int(row["correct"]),
+        "errors": row["errors"],
+        "accuracy_so_far": row["correct"] / done if done else None,
+        "elapsed_seconds": elapsed,
+        "seconds_left_estimate": seconds_left,
+        "started_at": row["started_at"],
+        "finished_at": row["finished_at"],
+    }
 
 
 def get_case_detail(conn, run_id, case_id):

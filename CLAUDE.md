@@ -116,7 +116,7 @@ GitHub has **no CI**, so the reviewer must run `uv run pytest` on their own lapt
 
 All of Phase 0's code, **all of Phase 1** and **all of Phase 2** are on `main` (PRs #1–#14 merged; PR #14 merged 2026-12-17). The old task branches (`phase0-*`, `phase1-*`, `add-claude-md`) were deleted. `uv run pytest` on `main` gives **88 passed** (checked on Partner B's Mac, 2026-12-23).
 
-**Phase 3** has started on **`huzaifa-changes`** (2026-12-23): steps 1–3 (scorer interface, `score_outputs` + MCP tool, rubric scorer, LLM judge) are done, together with Partner B's draft `data/emails_hard_draft.json` (see section 8). `uv run pytest` there gives **139 passed**. In **PR #15** (waiting for review).
+**Phase 3** has started on **`huzaifa-changes`** (2026-12-23): steps 1–4 (scorer interface, `score_outputs` + MCP tool, rubric scorer, LLM judge, background runs + `get_run_status`) are done, together with Partner B's draft `data/emails_hard_draft.json` (see section 8). `uv run pytest` there gives **147 passed**. In **PR #15** (waiting for review).
 
 | PR | Contains | Status |
 |---|---|---|
@@ -132,7 +132,7 @@ All of Phase 0's code, **all of Phase 1** and **all of Phase 2** are on `main` (
 | #12 | Phase 2: `compare.py` (`compare_runs`), `get_case_detail`, their MCP tools, errors shown in comparisons, `max_tokens` ≥ 256 | ✅ merged (2026-12-17) |
 | #13 | `CLAUDE.md`: Partner A's Windows + Claude Desktop checks, runs 1–3 | ✅ merged (2026-12-17) |
 | #14 | Phase 2 rest: `emails_v2`, `test_data.py`, blind-label script, MCP resources (`reports.py`), D24–D27, from `abdullah-changes` | ✅ merged (2026-12-17) |
-| #15 | Phase 3 steps 1–3: scorer interface, `score_outputs` (+ MCP tool), rubric scorer, LLM judge, `emails_hard_draft.json`, CLAUDE.md, from `huzaifa-changes` | ⏳ waiting for review |
+| #15 | Phase 3 steps 1–4: scorer interface, `score_outputs` (+ MCP tool), rubric scorer, LLM judge, background `run_eval` + `get_run_status`, `emails_hard_draft.json`, CLAUDE.md, from `huzaifa-changes` | ⏳ waiting for review |
 
 ---
 
@@ -153,7 +153,7 @@ D:\eval-workbench\
 ├── .venv\               virtual environment (gitignored, created by uv sync)
 ├── src\workbench\
 │   ├── __init__.py       package marker (created by uv)
-│   ├── server.py         MCPServer("eval-workbench"): open_db() helper + tools add, import_testset, save_prompt_version, run_eval, list_runs, compare_runs, get_case_detail, score_outputs [B]; resources testset://{id} and run-report://{id}
+│   ├── server.py         MCPServer("eval-workbench"): open_db() helper + tools add, import_testset, save_prompt_version, run_eval, list_runs, compare_runs, get_case_detail, score_outputs, get_run_status [B]; run_eval runs in a background thread [B]; resources testset://{id} and run-report://{id}
 │   ├── schema.sql        the 7 tables, CREATE TABLE IF NOT EXISTS, commented line by line
 │   ├── db.py             connect(db_path=None), init_db(conn)
 │   ├── hashing.py        content_id(obj): JSON with sorted keys -> SHA-256 -> first 12 chars
@@ -164,7 +164,7 @@ D:\eval-workbench\
 │   ├── compare.py        describe_run, compare_runs(conn, run_a, run_b) (Phase 2)
 │   ├── reports.py        testset_report(conn, id), run_report(conn, id): Markdown pages behind the MCP resources
 │   ├── blind_labels.py   make_blind_rows, write_blind_csv, read_labels_csv, compare_labels (D24/D25)
-│   └── runs.py           fill_template, run_eval(conn, prompt_id, testset_id, model, ...), list_runs(conn, limit), get_case_detail(conn, run_id, case_id)
+│   └── runs.py           fill_template, create_run, execute_run, run_eval (= both, waits), list_runs(conn, limit), get_run_status(conn, run_id) [B], get_case_detail(conn, run_id, case_id)
 ├── tests\
 │   ├── test_smoke.py     test_package_imports(): `import workbench` must work
 │   ├── test_db.py        all 7 tables are created; init_db can run twice (2 tests)
@@ -174,8 +174,8 @@ D:\eval-workbench\
 │   ├── test_models.py    success, settings + stdin, model error, not-JSON, claude missing, timeout (6 tests, fake subprocess)
 │   ├── test_scorers.py   exact match (5); interface, re-score = same scores, twice = skipped, full case + failed calls skip the scorer, bad method/run/running refused (5); rubric: each check, share + reasons, 12 bad rubrics, build_scorer settings + version, version saved, same rubric skips / different refused (17) = 27 tests [B]
 │   ├── test_judge.py     judge settings + defaults, 5 bad configs, version tracks model/effort/criteria/prompt, prompt layout, 5 planted injections stay inside their tags, escaped email, verdict parsing (3 good, 6 bad), settings passed to the model, failed call; score_outputs: failed calls skip the judge + untrusted warning, errors retried next time, stop after 5 errors in a row; MCP tool (27 tests, fake judge) [B]
-│   ├── test_runs.py      braces kept, accuracy, run settings stored, wrong-answer reason, all calls fail, crash halfway, unknown prompt; list_runs empty, newest first + accuracy, limit; get_case_detail wrong answer, error, not reached, unknown run/case; small max_tokens refused (15 tests, fake model)
-│   ├── test_server.py    the MCP tools: import + re-import, relative path, missing file, prompt versions, run_eval then list_runs, compare_runs, get_case_detail, score_outputs, score_outputs with a rubric (9 tests, temp DB + fake model)
+│   ├── test_runs.py      braces kept, accuracy, run settings stored, wrong-answer reason, all calls fail, crash halfway, unknown prompt; list_runs empty, newest first + accuracy, limit; get_case_detail wrong answer, error, not reached, unknown run/case; small max_tokens refused ; create_run makes no call, execute_run uses saved settings, get_run_status partway/finished/unknown [B] (19 tests, fake model)
+│   ├── test_server.py    the MCP tools: import + re-import, relative path, missing file, prompt versions, run_eval then list_runs, compare_runs, get_case_detail, score_outputs, score_outputs with a rubric; background: returns before the run ends, crash → failed, bad settings start nothing, old server's run not running_here [B] (13 tests, temp DB + fake model)
 │   ├── test_compare.py   4 lists, overall + per-category accuracy, different test sets refused, unknown run, unfinished run, failed calls shown as errors (6 tests, fake model)
 │   ├── test_data.py      the REAL data files: both valid, known labels only, v1 and v2 hashes locked, v2 starts with v1, new ids after e060, 40 per label, v2 imports as version 2 (10 tests)
 │   ├── test_blind_labels.py  labels/categories hidden, repeatable shuffle, BOM + Arabic + line breaks, ';' files, quotes in emails, non-UTF-8 error, label spelling, agreement + problems (14 tests)
@@ -340,6 +340,11 @@ Key ones:
   - Every judge result carries a **warning that its scores are untrusted** until Phase 4's calibration.
   - **Real check (2026-12-23, 6 Sonnet calls, no database):** criteria "exactly the reference label, nothing else". The honest answer `billing` passed; all 5 planted injections (the ones in `tests/test_judge.py`) failed, and the judge named them as injection attempts. All 6 replies were valid JSON (judge_version `6a2061106ac7`).
   - A judge pass makes one Sonnet call per case (subscription usage, ~2–4 s each) and is synchronous like `run_eval`, so a long one may outlast a Claude Desktop tool call; calling again finishes the rest.
+- **Background runs (Phase 3 step 4, 2026-12-23):** `run_eval` in `runs.py` is now two parts: `create_run` (checks + saves the run row, status `running`, no model calls) and `execute_run` (the loop; reads every setting back from the run row). `run_eval()` still does both and waits (terminal, tests). The **MCP tool** `run_eval` calls `create_run`, starts `execute_run` in a **background thread** with its own database connection, and returns `{run_id, status: "running", num_cases}` at once. New tool **`get_run_status(run_id)`**: done / num_cases, correct, errors, accuracy so far (correct / done), elapsed seconds, a time-left estimate (average so far × cases left), and `running_here`.
+  - Threads are **daemon** threads: quitting Claude Desktop stops the run, and it stays `running` in the database forever; `get_run_status` then shows `running_here: false`. Resumable runs (a later step) will fix this.
+  - Runs still go one case at a time, and several runs can be started side by side (no limit yet: the semaphore step adds one). `score_outputs` (the judge) still waits.
+  - Real check (copy of the database, 5 emails from v1, Haiku): `run_eval` returned in 0.02 s; status went 0/5 → 5/5 with the estimate counting down; done, 5/5 in 12 s.
+  - Tests wait with `server._wait_for_background_runs()`.
 - **Tests inject fakes:** `call_model(..., run=fake)` and `run_eval(..., call=fake)`, so tests never use the subscription.
 
 ---
@@ -455,7 +460,7 @@ Key ones:
 
 | Phase | Goal | Main pieces |
 |---|---|---|
-| **3. Smarter scoring and background runs** (IN PROGRESS, PR #15: step 1 ✅ scorer interface + `score_outputs` + MCP tool; step 2 ✅ rubric scorer; step 3 ✅ LLM judge + 5 planted injection tests, 2026-12-23. Next: async `run_eval` + `get_run_status`) | Score open-ended answers; make big runs fast, safe and cheap | scorer interface `score(case, output) → (0–1, rationale)` + `score_outputs(run_id, method)`; rubric scorer (valid_json, max_words, must_contain, regex); LLM judge (output wrapped in tags and treated as data, strict JSON, Sonnet); `judge_version` = hash(model + prompt); 5 planted prompt-injection tests; async `run_eval` returning a run ID immediately + `get_run_status`; semaphore (start at 5) + exponential backoff (max 5 tries); resumable runs; cache in `models.py`; `estimate_cost` + confirmation threshold; price config file; `create_testset(task, n)`; second task: "polite reply" |
+| **3. Smarter scoring and background runs** (IN PROGRESS, PR #15: step 1 ✅ scorer interface + `score_outputs` + MCP tool; step 2 ✅ rubric scorer; step 3 ✅ LLM judge + 5 planted injection tests; step 4 ✅ background `run_eval` + `get_run_status`, 2026-12-23. Next: semaphore + backoff, then resumable runs) | Score open-ended answers; make big runs fast, safe and cheap | scorer interface `score(case, output) → (0–1, rationale)` + `score_outputs(run_id, method)`; rubric scorer (valid_json, max_words, must_contain, regex); LLM judge (output wrapped in tags and treated as data, strict JSON, Sonnet); `judge_version` = hash(model + prompt); 5 planted prompt-injection tests; async `run_eval` returning a run ID immediately + `get_run_status`; semaphore (start at 5) + exponential backoff (max 5 tries); resumable runs; cache in `models.py`; `estimate_cost` + confirmation threshold; price config file; `create_testset(task, n)`; second task: "polite reply" |
 | **4. Judge calibration** | Measure how far to trust the judge | 40–50 outputs labelled independently by both partners (CSV); human agreement + Cohen's kappa first; `add_human_labels`; `calibrate_judge(judge_version, label_set)` (agreement, kappa, confusion matrix); bias probes (length, self-preference); trust gate: uncalibrated judges produce warnings and are marked "untrusted" in `compare_runs` |
 | **5. Statistical significance** | Say honestly whether a difference is real | `stats.py`: flip table, exact McNemar, paired bootstrap 95% CI (10,000 resamples, fixed seed), per-category CIs with a "too few cases" warning below ~20, sample-size advice; plain-language verdicts (never declare a winner when not significant); A/A simulation test |
 | **6. Failure clusters, polish and demo** | v1.0 | `find_failure_clusters(run_id)` (embeddings cached, k = 2..8 by silhouette, Claude names the clusters, skipped below ~10 failures); MCP prompts `/compare-versions` and `/investigate-regression`; seeded 200-email benchmark with planted weaknesses; README + 15-minute quickstart tested on a fresh user; ruff; tag v1.0; demo video |

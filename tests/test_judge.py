@@ -242,6 +242,7 @@ def test_score_outputs_tool_with_judge(tmp_path, monkeypatch):
     testset_id = server.import_testset(str(path), "emails")["testset_id"]
     prompt_id = server.save_prompt_version("classifier", "Classify.\n\n{input}")["prompt_id"]
     run_id = server.run_eval(prompt_id, testset_id)["run_id"]
+    server._wait_for_background_runs()
 
     with pytest.raises(ValueError, match="needs judge_criteria"):
         server.score_outputs(run_id, "llm_judge")
