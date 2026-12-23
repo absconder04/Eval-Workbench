@@ -153,27 +153,50 @@ def get_case_detail(run_id: int, case_id: str) -> dict:
 
 
 @mcp.tool()
-def score_outputs(run_id: int, method: str = "exact_match", rubric: dict | None = None) -> dict:
+def score_outputs(
+    run_id: int,
+    method: str = "exact_match",
+    rubric: dict | None = None,
+    judge_criteria: str | None = None,
+    judge_model: str = "claude-sonnet-5-5",
+) -> dict:
     """Score the saved answers of a finished run with one scoring method.
 
-    It does not call the model again: it reads the answers the run already
-    saved, so it costs no usage. Methods:
+    It reads the answers the run already saved; it never re-runs the model
+    under test. Methods:
     - "exact_match": the answer equals the expected label (run_eval already
-      applies it, so expect everything to be skipped). Leave rubric empty.
+      applies it, so expect everything to be skipped). No other settings.
     - "rubric": rule checks given in rubric, a dict using any of:
       {"valid_json": true, "max_words": 50, "must_contain": ["sorry"],
       "regex": "^(billing|bug|feature_request)$"} (regex is searched anywhere
       in the answer; use ^ and $ to match the whole answer). Score = share of
-      checks passed. Ask the user which checks they want; don't invent them.
-    Cases already scored with this method are skipped, so it is safe to call
-    twice. A run already scored with a different rubric is refused (scores are
-    never replaced). Refuses a run that is still running. Returns how many
-    cases were scored and skipped, the mean score (0-1) and the rubric's
-    version (its content hash).
+      checks passed. Costs no usage.
+    - "llm_judge": judge_model (default Sonnet) grades each answer pass/fail
+      against judge_criteria, a plain-language description of a passing
+      answer. This makes one model call per case (about 2-4 seconds each, and
+      it uses subscription usage), so tell the user first; a 60-case run takes
+      a few minutes. Its scores are untrusted until the judge is calibrated
+      against human labels (Phase 4): always pass on the warning.
+    For rubric and llm_judge, ask the user for the checks or criteria; never
+    invent them. Cases already scored with the same settings are skipped, so
+    calling again is safe and finishes any cases that errored. A run already
+    scored with different settings for this method is refused (scores are
+    never replaced). Refuses a run that is still running. Returns counts
+    (scored, skipped, errors with examples), stopped_early, the mean score
+    (0-1) and the settings' version (content hash).
     """
-    log.info("score_outputs called with run_id=%s method=%s rubric=%s", run_id, method, rubric)
+    log.info("score_outputs called with run_id=%s method=%s", run_id, method)
+    config = None
+    if method == "rubric":
+        config = rubric
+    elif method == "llm_judge":
+        if judge_criteria is None:
+            raise ValueError("llm_judge needs judge_criteria: what a passing answer looks like.")
+        config = {"criteria": judge_criteria, "model": judge_model}
+    elif rubric is not None or judge_criteria is not None:
+        raise ValueError(f"The {method!r} method takes no rubric or judge_criteria.")
     with open_db() as conn:
-        return score_outputs_in_db(conn, run_id, method, rubric)
+        return score_outputs_in_db(conn, run_id, method, config)
 
 
 # Resources: read-only pages Claude can open by address, e.g. "run-report://5".
