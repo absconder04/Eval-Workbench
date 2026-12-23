@@ -13,6 +13,7 @@ from workbench.reports import run_report, testset_report
 from workbench.runs import get_case_detail as get_case_detail_from_db
 from workbench.runs import list_runs as list_runs_from_db
 from workbench.runs import run_eval as run_eval_in_db
+from workbench.scorers import score_outputs as score_outputs_in_db
 from workbench.testsets import import_testset as import_testset_in_db
 
 # IMPORTANT: never use print() in this file. Claude Desktop talks to the
@@ -136,7 +137,6 @@ def compare_runs(run_a: int, run_b: int) -> dict:
         return compare_runs_in_db(conn, run_a, run_b)
 
 
-
 @mcp.tool()
 def get_case_detail(run_id: int, case_id: str) -> dict:
     """Show everything about one test case in one run.
@@ -150,6 +150,22 @@ def get_case_detail(run_id: int, case_id: str) -> dict:
     log.info("get_case_detail called with run_id=%s case_id=%s", run_id, case_id)
     with open_db() as conn:
         return get_case_detail_from_db(conn, run_id, case_id)
+
+
+@mcp.tool()
+def score_outputs(run_id: int, method: str = "exact_match") -> dict:
+    """Score the saved answers of a finished run with one scoring method.
+
+    It does not call the model again: it reads the answers the run already
+    saved. Cases already scored with this method are skipped (skipped count),
+    so it is safe to call twice. Available methods for now: "exact_match"
+    (run_eval already applies it, so expect everything to be skipped). More methods (rubric,
+    llm_judge) will be added later. Refuses a run that is still running.
+    Returns how many cases were scored and skipped and the mean score (0-1).
+    """
+    log.info("score_outputs called with run_id=%s method=%s", run_id, method)
+    with open_db() as conn:
+        return score_outputs_in_db(conn, run_id, method)
 
 
 # Resources: read-only pages Claude can open by address, e.g. "run-report://5".
