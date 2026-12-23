@@ -1,8 +1,9 @@
 """Run a prompt version over every case of a test set, and score the answers."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 
-from workbench.models import call_model
+from workbench.models import MAX_CONCURRENT, call_model
 from workbench.prompts import PLACEHOLDER
 from workbench.scorers import exact_match
 
@@ -47,12 +48,15 @@ def create_run(conn, prompt_id, testset_id, model, effort="low", max_tokens=1024
         ).lastrowid
 
 
-def execute_run(conn, run_id, call=call_model):
-    """Call the model on every case of a saved run, one at a time. Returns a summary dict.
+def execute_run(conn, run_id, call=call_model, workers=None):
+    """Call the model on every case of a saved run, several at a time. Returns a summary dict.
 
     Every setting is read back from the run row, so what runs is exactly what
-    was saved. Each case's result and score are saved as soon as they arrive,
-    so a crash halfway keeps the work done so far. `call` is a fake in tests.
+    was saved. Up to `workers` cases (default MAX_CONCURRENT) are asked at the
+    same time by helper threads; only this thread writes to the database, in
+    case order, so each answer is saved as soon as it and the ones before it
+    have arrived. A crash halfway keeps the work saved so far. `call` is a
+    fake in tests.
     """
     run = conn.execute(
         "SELECT runs.testset_id, runs.model, runs.effort, runs.max_tokens, prompts.template"
@@ -64,12 +68,17 @@ def execute_run(conn, run_id, call=call_model):
         (run["testset_id"],),
     ).fetchall()
 
+    def ask(case):  # runs in a helper thread: only calls the model, never touches the database
+        return call(fill_template(run["template"], case["input"]), run["model"], run["effort"], run["max_tokens"])
+
     correct = 0
     errors = 0
+    pool = ThreadPoolExecutor(max_workers=workers or MAX_CONCURRENT)
     try:
-        for case in cases:
-            answer = call(fill_template(run["template"], case["input"]),
-                          run["model"], run["effort"], run["max_tokens"])
+        # Hand every case to the pool at once; it keeps `workers` of them going at a time.
+        futures = [(case, pool.submit(ask, case)) for case in cases]
+        for case, future in futures:
+            answer = future.result()  # waits for this case; re-raises if its call crashed
             score, rationale = exact_match(case["expected"], answer["text"])
             correct += score == 1.0
             errors += answer["error"] is not None
@@ -87,9 +96,12 @@ def execute_run(conn, run_id, call=call_model):
                     (run_id, case["id"], score, rationale),
                 )
     except BaseException:
-        # Something unexpected (a bug, or Ctrl+C): mark the run failed, then stop.
+        # Something unexpected (a bug, or Ctrl+C): drop the cases not started yet,
+        # mark the run failed, then stop.
+        pool.shutdown(wait=False, cancel_futures=True)
         finish_run(conn, run_id, "failed")
         raise
+    pool.shutdown()
 
     # If not a single call worked (e.g. not logged in), the run tells us nothing.
     status = "failed" if errors == len(cases) else "done"
@@ -105,13 +117,13 @@ def execute_run(conn, run_id, call=call_model):
     }
 
 
-def run_eval(conn, prompt_id, testset_id, model, effort="low", max_tokens=1024, call=call_model):
+def run_eval(conn, prompt_id, testset_id, model, effort="low", max_tokens=1024, call=call_model, workers=None):
     """Create a run and execute it right away, waiting until it ends. Returns a summary dict.
 
     Used from the terminal and in tests; the MCP tool runs execute_run in the background instead.
     """
     run_id = create_run(conn, prompt_id, testset_id, model, effort, max_tokens)
-    return execute_run(conn, run_id, call)
+    return execute_run(conn, run_id, call, workers)
 
 
 def finish_run(conn, run_id, status):

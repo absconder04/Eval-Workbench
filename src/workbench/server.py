@@ -117,11 +117,12 @@ def run_eval(
 ) -> dict:
     """Start an evaluation run in the background and return its run ID at once.
 
-    The run calls the model once per case of the test set, one at a time, and
-    scores each answer with exact match. Get prompt_id from save_prompt_version
-    and testset_id from import_testset. Every setting is saved with the run so
-    it can be reproduced. A run takes about 1-3 seconds per case (60 cases:
-    about 2-3 minutes; 120 cases: about 5). Tell the user the run ID, then
+    The run calls the model once per case of the test set, up to 5 cases at a
+    time, and scores each answer with exact match. Get prompt_id from
+    save_prompt_version and testset_id from import_testset. Every setting is
+    saved with the run so it can be reproduced. A run takes about half a second
+    per case (60 cases: under a minute; 120 cases: about 1-2 minutes); busy or
+    rate-limited calls are retried automatically. Tell the user the run ID, then
     check progress with get_run_status; do not start the same run again while
     it is running. Keep max_tokens at the default 1024 unless the user asks
     otherwise: the model's thinking counts towards it, and values below 256

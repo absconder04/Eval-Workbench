@@ -113,7 +113,7 @@ def test_crash_halfway_marks_run_failed_and_keeps_finished_cases(setup):
         return good(prompt, *args)
 
     with pytest.raises(RuntimeError):
-        run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", call=crashing)
+        run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", call=crashing, workers=1)  # 1 at a time: "3rd call" is always e003
     assert conn.execute("SELECT status FROM runs").fetchone()["status"] == "failed"
     assert conn.execute("SELECT COUNT(*) FROM results").fetchone()[0] == 2
 
@@ -185,7 +185,7 @@ def test_case_detail_of_a_case_the_run_never_reached(setup):
         return good(prompt, *args)
 
     with pytest.raises(RuntimeError):
-        run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", call=crashing)
+        run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", call=crashing, workers=1)  # 1 at a time: "3rd call" is always e003
     detail = get_case_detail(conn, 1, "e004")
     assert (detail["run_status"], detail["reached"], detail["output"], detail["scores"]) == ("failed", False, None, [])
 
@@ -261,3 +261,23 @@ def test_get_run_status_unknown_run(setup):
     conn, _, _ = setup
     with pytest.raises(ValueError, match="no run with id 42"):
         get_run_status(conn, 42)
+
+
+def test_cases_are_asked_at_the_same_time_and_saved_in_order(setup):
+    import threading
+
+    conn, prompt_id, testset_id = setup
+    # All 4 calls must be waiting here together before any may go on: if the run
+    # asked one case at a time, the barrier would time out and the test would fail.
+    together = threading.Barrier(4, timeout=5)
+    answer = fake_model(ANSWERS)
+
+    def parallel_only(prompt, *args):
+        together.wait()
+        return answer(prompt, *args)
+
+    summary = run_eval(conn, prompt_id, testset_id, "fake-model", call=parallel_only, workers=4)
+    assert (summary["status"], summary["correct"]) == ("done", 3)
+    keys = [row[0] for row in conn.execute(
+        "SELECT c.case_key FROM results r JOIN test_cases c ON c.id = r.case_id ORDER BY r.rowid")]
+    assert keys == ["e001", "e002", "e003", "e004"]  # saved in case order
