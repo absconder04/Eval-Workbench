@@ -6,9 +6,13 @@ needed (decision D23). Everything else in the project calls call_model() and
 never cares how the model is reached.
 """
 import json
+import logging
 import os
+import random
+import re
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -18,8 +22,30 @@ from dotenv import load_dotenv
 # from <project>/.env into the environment, where `claude` finds it.
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
+log = logging.getLogger("workbench")
+
 CLAUDE_COMMAND = "claude"
 TIMEOUT_SECONDS = 120
+
+# At most this many model calls at the same time, across every run and judge
+# pass in this program. More would be faster but hits usage limits sooner.
+MAX_CONCURRENT = int(os.environ.get("WORKBENCH_MAX_CONCURRENT", "5"))
+# A semaphore is a counter of free "slots": a call takes one before it starts
+# and gives it back when it ends; when none are free, the next call waits.
+_call_slots = threading.BoundedSemaphore(MAX_CONCURRENT)
+
+# Retrying (exponential backoff): a call that fails for a temporary reason is
+# tried again after 1 s, 2 s, 4 s, 8 s (plus a little randomness), 5 tries in all.
+MAX_TRIES = 5
+BACKOFF_BASE_SECONDS = 1
+# Error text that means "busy right now, try again later". Anything else
+# (not logged in, usage limit reached, too few output tokens, our own
+# 120-second timeout) is not retried: waiting a few seconds won't fix it.
+TEMPORARY_ERROR = re.compile(
+    r"overloaded|rate.?limit|too many requests|internal server error|service unavailable"
+    r"|bad gateway|connection|econnreset|socket hang up|network error|\b(429|529)\b",
+    re.IGNORECASE,
+)
 
 # The model only sees this system prompt plus our filled-in template, nothing
 # from Claude Code itself.
@@ -43,12 +69,38 @@ def build_command(model, effort):
     ]
 
 
-def call_model(prompt, model, effort="low", max_tokens=1024, run=subprocess.run):
+def is_temporary(error):
+    """True if an error message looks like a short-lived problem worth retrying."""
+    return TEMPORARY_ERROR.search(error) is not None
+
+
+def call_model(prompt, model, effort="low", max_tokens=1024, run=subprocess.run, sleep=time.sleep):
     """Send one prompt and return a dict: text, latency_ms, input_tokens, output_tokens, error.
 
     Never raises. If something goes wrong, `error` says what and `text` is None,
-    so one bad case doesn't stop a whole run. `run` is swapped for a fake in tests.
+    so one bad case doesn't stop a whole run. Temporary errors are retried with
+    exponential backoff, and at most MAX_CONCURRENT calls run at once.
+    `run` and `sleep` are swapped for fakes in tests.
     """
+    for attempt in range(1, MAX_TRIES + 1):
+        with _call_slots:  # wait for a free slot; it is given back after this one try
+            result = _call_once(prompt, model, effort, max_tokens, run)
+        error = result["error"]
+        if error is None or not is_temporary(error):
+            break
+        if attempt == MAX_TRIES:
+            result["error"] = f"{error} (gave up after {MAX_TRIES} tries)"
+            break
+        # Wait longer after each failure; the random part stops 5 parallel calls
+        # from all retrying at the very same moment. No slot is held while waiting.
+        delay = BACKOFF_BASE_SECONDS * 2 ** (attempt - 1) + random.uniform(0, 0.5)
+        log.warning("call failed (%s); try %s of %s in %.1f s", error[:100], attempt + 1, MAX_TRIES, delay)
+        sleep(delay)
+    return result
+
+
+def _call_once(prompt, model, effort, max_tokens, run):
+    """One try: run `claude -p` once and turn its output into the result dict."""
     result = {
         "text": None,
         "latency_ms": None,

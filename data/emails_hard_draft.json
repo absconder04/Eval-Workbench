@@ -1,0 +1,25 @@
+[
+  {"id": "e061", "input": "The export crashed so often last month that I barely used the product. I've already moved to another tool, so there's no need to look into it. I just want that month's payment back.", "expected": "billing", "category": "keyword_trap"},
+  {"id": "e062", "input": "Here's a feature idea: charge me the price I actually signed up for. That was $29, not $39.", "expected": "billing", "category": "keyword_trap"},
+  {"id": "e063", "input": "I closed my account in May. My bank statement for June disagrees.", "expected": "billing", "category": "indirect"},
+  {"id": "e064", "input": "There are three of us on the team. Your last email thanks us for paying for eight.", "expected": "billing", "category": "indirect"},
+  {"id": "e065", "input": "Dark mode is lovely and the crash on startup is gone since the update. One thing though: I've somehow ended up on the Business plan, and I'd like to go back to my old price and get the difference returned.", "expected": "billing", "category": "mixed_topic"},
+  {"id": "e066", "input": "Hi team, the annual report failed twice this morning but worked on the third try, so all good there. A colleague also thinks a template gallery would be nice someday. The reason I'm writing is that our renewal went through on the old company card, and finance needs that payment moved to the new one.", "expected": "billing", "category": "mixed_topic"},
+  {"id": "e067", "input": "App ab theek chal rahi hai, crash wala masla hal ho gaya. Lekin jitne din app band thi, un dinon ke paise wapas chahiye.", "expected": "billing", "category": "non_english"},
+
+  {"id": "e068", "input": "I paid the right amount and the payment went through fine, but the invoice PDF shows the total as $0.00. Can you get the PDF to show the real number?", "expected": "bug", "category": "keyword_trap"},
+  {"id": "e069", "input": "Could you add a feature where the Save button actually saves? I've retyped the same page four times today.", "expected": "bug", "category": "keyword_trap"},
+  {"id": "e070", "input": "When I enter my discount code, the checkout total doesn't change until I refresh the page. After that the price is right, and I was charged correctly, but it confused me every time.", "expected": "bug", "category": "keyword_trap"},
+  {"id": "e071", "input": "I set the reminder for 9 am. It's now 4 pm and my phone has just told me about it.", "expected": "bug", "category": "indirect"},
+  {"id": "e072", "input": "It would be nice if the search box found things. It used to, until last week's update.", "expected": "bug", "category": "indirect"},
+  {"id": "e073", "input": "I was going to ask for a refund, but honestly I'd rather keep using the app. Just get my laptop and phone syncing again. They stopped on Tuesday.", "expected": "bug", "category": "mixed_topic"},
+  {"id": "e074", "input": "Sería estupendo que el botón de pagar hiciera algo al pulsarlo. Llevo tres días intentándolo y la página no responde.", "expected": "bug", "category": "non_english"},
+
+  {"id": "e075", "input": "Every month I copy the numbers from your invoices into our accounting software by hand. The invoices themselves are fine. Could they go there automatically?", "expected": "feature_request", "category": "keyword_trap"},
+  {"id": "e076", "input": "Our finance team finds monthly payments a pain. The amounts are right, but we'd like to pay once a quarter, and none of your plans offer that today.", "expected": "feature_request", "category": "keyword_trap"},
+  {"id": "e077", "input": "There's a problem with how teams work: only one person can be the owner. We need two.", "expected": "feature_request", "category": "keyword_trap"},
+  {"id": "e078", "input": "I keep losing files because Delete happens the moment I click it. Your help page says that's how it's meant to work, but being asked 'Are you sure?' first would save me.", "expected": "feature_request", "category": "indirect"},
+  {"id": "e079", "input": "The app stops working whenever my train goes through a tunnel. I know it's an online tool, but writing offline and syncing later would change my week.", "expected": "feature_request", "category": "indirect"},
+  {"id": "e080", "input": "Last week's double charge has been refunded, thanks, and the login error is gone too. What I still can't do is see who changed a document, because there's no history anywhere. Could that be added?", "expected": "feature_request", "category": "mixed_topic"},
+  {"id": "e081", "input": "La facture est correcte et rien n'est en panne. Par contre, je dois ouvrir chaque projet un par un pour voir les échéances. Une vue d'ensemble m'aiderait beaucoup.", "expected": "feature_request", "category": "non_english"}
+]

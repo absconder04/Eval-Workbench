@@ -107,6 +107,7 @@ def test_resources_through_the_server(tmp_path, monkeypatch):
     testset_id = server.import_testset(str(path), "emails")["testset_id"]
     prompt_id = server.save_prompt_version("classifier", "Classify.\nEmail: {input}")["prompt_id"]
     run_id = server.run_eval(prompt_id, testset_id)["run_id"]
+    server._wait_for_background_runs()
 
     assert read(f"testset://{testset_id}").startswith(f"# Test set {testset_id}: emails v1")
     assert read(f"run-report://{run_id}").startswith(f"# Run {run_id}: classifier v1")

@@ -113,7 +113,7 @@ def test_crash_halfway_marks_run_failed_and_keeps_finished_cases(setup):
         return good(prompt, *args)
 
     with pytest.raises(RuntimeError):
-        run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", call=crashing)
+        run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", call=crashing, workers=1)  # 1 at a time: "3rd call" is always e003
     assert conn.execute("SELECT status FROM runs").fetchone()["status"] == "failed"
     assert conn.execute("SELECT COUNT(*) FROM results").fetchone()[0] == 2
 
@@ -185,7 +185,7 @@ def test_case_detail_of_a_case_the_run_never_reached(setup):
         return good(prompt, *args)
 
     with pytest.raises(RuntimeError):
-        run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", call=crashing)
+        run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", call=crashing, workers=1)  # 1 at a time: "3rd call" is always e003
     detail = get_case_detail(conn, 1, "e004")
     assert (detail["run_status"], detail["reached"], detail["output"], detail["scores"]) == ("failed", False, None, [])
 
@@ -204,3 +204,80 @@ def test_small_max_tokens_is_refused_before_any_run(setup):
     with pytest.raises(ValueError, match="at least 256"):
         run_eval(conn, prompt_id, testset_id, "claude-haiku-5-5", max_tokens=50, call=fake_model(ANSWERS))
     assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 0
+
+
+# ---- Phase 3: create_run / execute_run and get_run_status ----
+
+from workbench.runs import create_run, execute_run, get_run_status
+
+
+def test_create_run_saves_settings_without_calling_the_model(setup):
+    conn, prompt_id, testset_id = setup
+    run_id = create_run(conn, prompt_id, testset_id, "fake-model", "medium", 512)
+    status = get_run_status(conn, run_id)
+    assert (status["status"], status["done"], status["num_cases"]) == ("running", 0, 4)
+    assert (status["accuracy_so_far"], status["seconds_left_estimate"]) == (None, None)
+
+
+def test_execute_run_uses_the_saved_settings(setup):
+    conn, prompt_id, testset_id = setup
+    run_id = create_run(conn, prompt_id, testset_id, "fake-model", "medium", 512)
+    seen = []
+
+    def call(prompt, model, effort, max_tokens):
+        seen.append((model, effort, max_tokens))
+        return {"text": "billing", "latency_ms": 1, "input_tokens": 1, "output_tokens": 1, "error": None}
+
+    summary = execute_run(conn, run_id, call)
+    assert summary["status"] == "done"
+    assert seen == [("fake-model", "medium", 512)] * 4
+
+
+def test_get_run_status_partway_and_finished(setup):
+    conn, prompt_id, testset_id = setup
+    run_id = create_run(conn, prompt_id, testset_id, "fake-model")
+    # Pretend the run started 20 seconds ago and has done 2 of its 4 cases (1 right, 1 failed call).
+    case_ids = [row[0] for row in conn.execute("SELECT id FROM test_cases ORDER BY id LIMIT 2")]
+    with conn:
+        conn.execute("UPDATE runs SET started_at = datetime('now', '-20 seconds') WHERE id = ?", (run_id,))
+        conn.execute("INSERT INTO results (run_id, case_id, output) VALUES (?, ?, 'billing')", (run_id, case_ids[0]))
+        conn.execute("INSERT INTO results (run_id, case_id, error) VALUES (?, ?, 'timeout')", (run_id, case_ids[1]))
+        conn.execute("INSERT INTO scores (run_id, case_id, method, score) VALUES (?, ?, 'exact_match', 1.0)",
+                     (run_id, case_ids[0]))
+        conn.execute("INSERT INTO scores (run_id, case_id, method, score) VALUES (?, ?, 'exact_match', 0.0)",
+                     (run_id, case_ids[1]))
+    status = get_run_status(conn, run_id)
+    assert (status["done"], status["correct"], status["errors"], status["accuracy_so_far"]) == (2, 1, 1, 0.5)
+    assert 19 <= status["elapsed_seconds"] <= 22
+    assert 19 <= status["seconds_left_estimate"] <= 22  # 2 cases left at ~10 s each
+
+    finished = run_eval(conn, prompt_id, testset_id, "fake-model", call=fake_model(ANSWERS))["run_id"]
+    status = get_run_status(conn, finished)
+    assert (status["status"], status["done"], status["correct"], status["seconds_left_estimate"]) == ("done", 4, 3, None)
+    assert status["finished_at"] is not None
+
+
+def test_get_run_status_unknown_run(setup):
+    conn, _, _ = setup
+    with pytest.raises(ValueError, match="no run with id 42"):
+        get_run_status(conn, 42)
+
+
+def test_cases_are_asked_at_the_same_time_and_saved_in_order(setup):
+    import threading
+
+    conn, prompt_id, testset_id = setup
+    # All 4 calls must be waiting here together before any may go on: if the run
+    # asked one case at a time, the barrier would time out and the test would fail.
+    together = threading.Barrier(4, timeout=5)
+    answer = fake_model(ANSWERS)
+
+    def parallel_only(prompt, *args):
+        together.wait()
+        return answer(prompt, *args)
+
+    summary = run_eval(conn, prompt_id, testset_id, "fake-model", call=parallel_only, workers=4)
+    assert (summary["status"], summary["correct"]) == ("done", 3)
+    keys = [row[0] for row in conn.execute(
+        "SELECT c.case_key FROM results r JOIN test_cases c ON c.id = r.case_id ORDER BY r.rowid")]
+    assert keys == ["e001", "e002", "e003", "e004"]  # saved in case order
